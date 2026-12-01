@@ -3,6 +3,8 @@
 import numpy as np
 from scipy.interpolate import PchipInterpolator
 
+_EPOCH = np.datetime64("1970-01-01", "ns")
+
 
 def interpolate_positions(
     t_src: np.ndarray,
@@ -37,11 +39,10 @@ def interpolate_positions(
     t_sorted = t_sorted[first]
     xyz = xyz[first]
 
-    # Float seconds relative to a fixed reference: absolute ns (~1.4e18) exceed float64's
-    # 2**53 exact-integer range.
-    ref = t_sorted[0]
-    sec_src = (t_sorted - ref) / np.timedelta64(1, "s")
-    sec_dst = (t_dst - ref) / np.timedelta64(1, "s")
+    # Float seconds since a fixed epoch (offsets taken in integer ns, then converted), so the
+    # values never depend on which points the fetch window happens to contain.
+    sec_src = (t_sorted - _EPOCH) / np.timedelta64(1, "s")
+    sec_dst = (t_dst - _EPOCH) / np.timedelta64(1, "s")
 
     breaks = np.flatnonzero(np.diff(t_sorted) > max_gap) + 1
     for lo, hi in zip(

@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 from mango_pipeline.science.positions import interpolate_positions, spherical
 
@@ -63,9 +64,12 @@ def test_single_point_segment() -> None:
     assert np.isfinite(out[2]).all()
 
 
-def test_interior_independent_of_margin() -> None:
+@pytest.mark.parametrize("phase", [30.0, 30.123456789])
+def test_interior_independent_of_margin(phase: float) -> None:
     rng = np.random.default_rng(1)
-    t_all = _t(30.0 + 60.0 * np.arange(-40, 100))
+    t_all = T0 + np.round((phase + 60.0 * np.arange(-40, 100)) * 1e9).astype("int64").astype(
+        "timedelta64[ns]"
+    )
     xyz_all = np.cumsum(rng.normal(size=(140, 3)), axis=0) * 1e3
     t_dst = _t(2.5 + 5.0 * np.arange(0, 600))
     full = _interp(t_all, xyz_all, t_dst)
