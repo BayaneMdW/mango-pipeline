@@ -1,0 +1,107 @@
+# Stage 3 design: region classifiers
+
+Status: validated, 2026-12-01. No implementation plan yet. Source: design session with Nicolas Aunai, 2026-12-01.
+Sections marked **Decided** were agreed with Nicolas. **Default** means taken from v1 and not objected to.
+
+## 1. Scope
+
+- **In:** train one region classifier per mission on hand labels, apply it to the 5 s data from
+  stages 1+2, and write per-point classes and probabilities plus a training report.
+- **Out:** region selection and its physical conditions (stage 4), and where mode rules are applied to
+  selected data (stage 4, §5 below records them).
+- **v1 reference:** B. Michotte de Welle's notebooks on `kaa`,
+  `/home/michotte/These/Classification_regions/1T_{themis,MMS,cluster…_using_status,doublestar}_model_classification_regions.ipynb`,
+  and `select_region_data` in `/home/michotte/These/Python_function/My_functions/preprocessing_data.py`.
+- Classes: 0 magnetosphere (MSP), 1 magnetosheath (MSH), 2 solar wind (SW).
+
+## 2. Retrain, same recipe as v1 (Decided)
+
+v1's saved models (`mymodel*_1T.sav`, 2022-07-16) are **not reused**. Their inputs were cleaned
+differently (physical thresholds and a median filter, where we use Hampel; THEMIS B was `fgs_gsmQ`), and
+2022 sklearn pickles may not load. The models are retrained inside the package with v1's recipe, and
+only the input data changes.
+
+- **Algorithm:** sklearn `GradientBoostingClassifier`, with a **fixed `random_state`** (v1 set none, so
+  runs were not reproducible).
+- **Inputs:** `Bx By Bz Np Vx Vy Vz Tp` (GSM, the stage 2 columns), 1-min means. **No position.** The stage 6
+  boundary models are fitted on where these regions are found, so position as an input would be circular.
+- **Order and settings (v1):**
+
+| Model | Labels (kaa `Classification_regions/label_region/`) | Settings |
+|---|---|---|
+| THEMIS | Nguyen `classification_region_GN_and_PPF/regions_thb.csv`, `MSH_event_themisB_2008_2009.csv`, `MSP_NightSide_2008_2009_THB.csv`, `SW_event_themisB_2008_2009.csv`, `regions_tha.csv`; Michotte de Welle `mylabel/label_THE_2018.csv`, `mylabel/label_THD_2013.csv` | max_depth 8, max_features 8, learning_rate 0.025, min_samples_split 10, n_estimators 1000 |
+| MMS | `mms_region_labels_v2.csv`, `mylabel/label_MMS_2016.csv` | warm start `init=THEMIS model`; max_depth 8, max_features 8, lr 0.01, min_samples_split 25, n_estimators 250 |
+| Cluster | `labels_C1_Gautier_Bayane_and_Ambre.csv` (C1 only) | warm start; max_depth 8, max_features 8, lr 0.025, min_samples_split 25, n_estimators 250 |
+| Double Star | `classification_region_GN_and_PPF/regions_tc.csv`, `mylabel/label_DS_2004.csv`, `mylabel/label_DS_2007.csv` | warm start; max_depth 8, max_features 8, lr 0.01, min_samples_split 25, n_estimators 250 |
+
+- **Train/test split (v1):** per class, cut the labelled minutes (time-sorted) into 400 contiguous
+  blocks and hold out 25% of the blocks (`train_test_split(..., test_size=0.25, random_state=42)`).
+  Then shuffle.
+- **Labels** are copied from kaa and published on Zenodo with the models (global Q5).
+
+## 3. Training data (Default, as v1)
+
+- 1-min mean of the cleaned 5 s points present in the minute, with no minimum count, then drop minutes with
+  any NaN.
+- Label minute *t* (labels rounded to the minute) is matched to the mean over [*t*, *t* + 60 s).
+- v1's per-notebook physical thresholds before averaging are **not** applied (stage 2 cleaning replaces
+  them; see issue #1).
+- Cluster: only minutes in CIS modes 5, 6, 8–14 (§5).
+
+## 4. Prediction and output (Decided)
+
+- Apply each model to **every 5 s point** (as v1; the model is trained on 1-min means). This keeps the
+  crossing-time precision needed in stage 6.
+- Output per 5 s point: predicted class, **smoothed with a 3-point median filter on the class** (as v1),
+  and the three probabilities `p_msp, p_msh, p_sw`. Region picking and thresholds are left to stage 4,
+  so they can change without reclassifying.
+- Model per spacecraft (as v1): THEMIS model → THA–THE; Cluster model → C1 and C3; MMS → MMS1; DS →
+  DS1.
+- Cluster: every point is classified whatever the CIS mode. **The CIS mode is stored next to it**, and
+  the mode rules (§5) are applied at stage 4.
+
+## 5. Cluster CIS modes (Decided)
+
+The mode key comes from `cis_mode_key__C1_CP_CIS_MODES`: 0–5 solar wind, 6 RPA (HIA magnetospheric), 7 PROM, 8–10 and 13
+magnetospheric, 11, 12 and 14 magnetosheath, 15 calibration.
+
+| Use | Modes kept |
+|---|---|
+| Solar wind data (stage 4) | 0–5 |
+| Magnetosheath / magnetosphere data (stage 4) | 6, 8–14 (reject <= 5, 7, 15) |
+| Stage 3 training | 5, 6, 8–14 (v1's `>= 5` minus 7 and 15) |
+
+Evidence (issue #1, comment 7311619510): v1 kept `>= 8` for SW selection. On C1 labelled SW,
+2005-01-07 → 14, the HIA/OMNI density median was 0.98 in mode 5 but 0.57 (10–90%: 0.12–0.88) in modes 8/14,
+while speed was fine in both. So v1 Cluster SW density is biased low. Modes 0–4 never occur in C1
+labelled data (2001–2012).
+
+**Source:** speasy cannot fetch `C?_CP_CIS_MODES`, because CSA lists the dataset without parameters. Download
+directly from CSA instead:
+`https://csa.esac.esa.int/csa-sl-tap/data?RETRIEVAL_TYPE=product&DATASET_ID=C1_CP_CIS_MODES&START_DATE=<ISO>Z&END_DATE=<ISO>Z&DELIVERY_FORMAT=CDF&DELIVERY_INTERVAL=all`
+returns a tgz of CDF. Variables are `time_tags__C1_CP_CIS_MODES` and `cis_mode__C1_CP_CIS_MODES`, with about 5 s cadence.
+It matched v1's file (`V210310`) on 99.99% of points on 2005-01-10/11. CDAWeb also carries `cis_mode`
+inside `C?_CP_CIS-HIA_HS_{MAG,SW}_IONS_PF`. That copy is not compared yet (CDAWeb was unreachable on 2026-12-01).
+
+## 6. Training report (Decided)
+
+Written after each training, per mission:
+1. Held-out test confusion matrix and per-class HSS, next to v1's numbers. For THEMIS, v1 had about 99%
+   correct, and the main confusion was MSH ↔ SW.
+2. Agreement with v1's served classification: the fraction of 5 s points in the same region. This is a
+   diagnostic only, not a gate.
+3. Plots of a few known crossings: time series with the predicted region shaded.
+
+No automatic acceptance threshold. Nicolas reads the report and decides.
+
+## 7. Model lifecycle (Decided)
+
+Models are trained once per release, frozen, versioned and published on Zenodo with the labels. Extending
+the end date reuses the frozen models. Retrain only when the labels, the stage 1–2 cleaning or this
+recipe change, and produce the §6 report each time.
+
+## Notes
+
+- v1 provenance gap: the stage 4 notebooks load `mymodel{themis,cluster_from_modes,ds,mms}_1T.pkl`, but
+  `Classification_regions/` only holds `.sav` files, and `mymodelcluster_from_modes_1T*` was not found
+  under `/home/michotte` or `/DATA/michotte`. It is unknown which Cluster model produced the served data.
