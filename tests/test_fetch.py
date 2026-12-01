@@ -246,7 +246,7 @@ def _network_cases():
         for g in sc.groups.values():
             for p in g.products:
                 xfail = (
-                    pytest.mark.xfail(strict=True, reason="speasy#413")
+                    pytest.mark.xfail(strict=True, raises=AssertionError, reason="speasy#413")
                     if "D1_CP_HIA" in p.id
                     else ()
                 )
@@ -273,7 +273,7 @@ def test_every_configured_product_exists(product, start, end):
         "D1_CP_HIA" in product
     ):  # speasy#413: the CDF_ISTP archive comes back empty for Double Star HIA
         v = spz.get_data(
-            product.removeprefix("csa/"),
+            product,
             "2005-03-01T00:00",
             "2005-03-01T01:00",
             disable_cache=True,
