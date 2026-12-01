@@ -112,18 +112,85 @@ def test_chunk_overlap_gives_same_flags():
     x[1000, 1] += 30
     keep = np.ones(n, dtype=bool)
     keep[300:304] = False  # multi-sample gap
+    keep[500:504] = False  # segment break inside piece 2's left margin
+    keep[1500:1504] = False  # segment break inside piece 1's right margin
     keep[950:953] = False  # removed rows in the overlap
     keep[1040:1042] = False
+    keep[996:999] = False  # 2-sample segment (999, 1000) straddling the seam
+    keep[1001:1004] = False
     sec, x = sec[keep], x[keep]
-    full = _hampel(_time(sec), x).flagged
-    assert full.any()
+    full = _hampel(_time(sec), x)
+    assert full.flagged.any()
+    assert full.unfiltered.sum() == 2
 
     seam, overlap = 1000.0, 600.0
     for lo, hi in [(-np.inf, seam), (seam, np.inf)]:
         fetch = (sec >= lo - overlap) & (sec < hi + overlap)
-        piece = _hampel(_time(sec[fetch]), x[fetch]).flagged
+        piece = _hampel(_time(sec[fetch]), x[fetch])
         inside = (sec[fetch] >= lo) & (sec[fetch] < hi)
-        np.testing.assert_array_equal(piece[inside], full[(sec >= lo) & (sec < hi)])
+        ref = (sec >= lo) & (sec < hi)
+        np.testing.assert_array_equal(piece.flagged[inside], full.flagged[ref])
+        np.testing.assert_array_equal(piece.unfiltered[inside], full.unfiltered[ref])
+
+
+def test_gap_spanning_would_change_result():
+    # 2-sample segment, gap, then [50, 0, 0, 0, 0, 0]: only segmentation flags idx 2
+    x = [50.0, 50.0, 50.0, 0, 0, 0, 0, 0]
+    seconds = [0, 1, 10, 11, 12, 13, 14, 15]
+    res = _run(x, seconds)
+    assert np.flatnonzero(res.flagged).tolist() == [2]
+    assert np.flatnonzero(res.unfiltered).tolist() == [0, 1]
+    assert res.n_unfiltered == 2
+    no_gap = hampel(
+        _time(seconds),
+        np.asarray(x)[:, None],
+        max_gap=np.timedelta64(1, "h"),
+        half_window=2,
+        k=3.0,
+        mad_scale=1.4826,
+        mad_floor=0.1,
+    )
+    assert not no_gap.flagged.any()
+
+
+def test_excursion_at_segment_start_inside():
+    x = [0, 50, 50] + [0] * 6
+    assert np.flatnonzero(_run(x).flagged).tolist() == [1, 2]
+
+
+def test_excursion_at_segment_start():
+    x = [50, 50] + [0] * 6
+    assert np.flatnonzero(_run(x).flagged).tolist() == [0, 1]
+
+
+def test_excursion_at_segment_end_inside():
+    x = [0] * 6 + [50, 50, 0]
+    assert np.flatnonzero(_run(x).flagged).tolist() == [6, 7]
+
+
+def test_excursion_at_segment_end():
+    x = [0] * 6 + [50, 50]
+    assert np.flatnonzero(_run(x).flagged).tolist() == [6, 7]
+
+
+def test_short_segment_uses_clipped_window():
+    # 4 samples <= 2h: window [i-h, i+h] clipped to the segment
+    res = _run([0, 0, 50, 0])
+    assert np.flatnonzero(res.flagged).tolist() == [2]
+    assert not res.unfiltered.any()
+
+
+def test_non_finite_raises():
+    with pytest.raises(ValueError):
+        _run([0.0, np.nan, 0.0, 0.0])
+
+
+def test_bad_shape_raises():
+    t = _time(np.arange(4))
+    with pytest.raises(ValueError):
+        _hampel(t, np.zeros(4))  # pyright: ignore[reportArgumentType]
+    with pytest.raises(ValueError):
+        _hampel(t, np.zeros((3, 1)))
 
 
 def test_empty_input():
