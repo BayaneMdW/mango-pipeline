@@ -1,0 +1,22 @@
+# Numeric parameters of the pipeline (spec 2026-10-22-stage1-2-design, global constraints).
+bin_s = 5
+hampel_half_window = 2
+hampel_k = 3.0
+mad_scale = 1.4826
+gap_factor = 3.0
+overlap_s = 600.0
+omni_overlap_s = 3600.0
+omni_fill_max_min = 5
+position_max_gap_s = 300.0
+position_margin_s = 600.0
+re_km = 6378.16
+# Exclusive bound: the release ends 2026-06-30 inclusive.
+release_end = "2026-07-01T00:00"
+# Overridden by the environment variable MANGO_PIPELINE_OUTPUT.
+output_root = "~/mango-pipeline-output"
+
+[mad_floor]
+B = 0.1
+Np = 0.01
+V = 1.0
+T = 1e4

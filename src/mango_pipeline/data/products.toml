@@ -1,0 +1,476 @@
+# Spacecraft and OMNI products: ids, verbatim units, column names, frame, cadence.
+# Units and columns are as the archive returns them (see Task 1 report for the source of each value).
+# A product without unit has no `unit` key (OMNI Beta, Mach_num: UNITS absent in the master CDF).
+
+[spacecraft.THA]
+start = "2007-09-01"
+end = "2026-07-01T00:00"
+position = "ssc/themisa"
+
+[spacecraft.THA.groups.B]
+frame = "GSM"
+cadence_s = 3
+fetch_days = 31
+[[spacecraft.THA.groups.B.products]]
+id = "cda/THA_L2_FGM/tha_fgs_gsm"
+unit = "nT GSM (All Qs)"
+columns = ["Bx FGS-D", "By FGS-D", "Bz FGS-D"]
+
+[spacecraft.THA.groups.Np]
+frame = "none"
+cadence_s = 3
+fetch_days = 31
+[[spacecraft.THA.groups.Np.products]]
+id = "cda/THA_L2_MOM/tha_peim_density"
+unit = "cm^-3 (All Qs)"
+columns = ["N_ion MOM ESA-A"]
+
+[spacecraft.THA.groups.V]
+frame = "GSM"
+cadence_s = 3
+fetch_days = 31
+[[spacecraft.THA.groups.V.products]]
+id = "cda/THA_L2_MOM/tha_peim_velocity_gsm"
+unit = "km/s (All Qs)"
+columns = ["Vx_ion GSM MOM ESA-A", "Vy_ion GSM MOM ESA-A", "Vz_ion GSM MOM ESA-A"]
+
+[spacecraft.THA.groups.T]
+frame = "none"
+cadence_s = 3
+fetch_days = 31
+kelvin_from = "eV"
+[[spacecraft.THA.groups.T.products]]
+id = "cda/THA_L2_MOM/tha_peim_t3_mag"
+unit = "eV (All Qs)"
+columns = ["Tx_ion FA MOM ESA-A", "Ty_ion FA MOM ESA-A", "Tz_ion FA MOM ESA-A"]
+
+[spacecraft.THB]
+start = "2007-09-01"
+end = "2026-07-01T00:00"
+position = "ssc/themisb"
+
+[spacecraft.THB.groups.B]
+frame = "GSM"
+cadence_s = 3
+fetch_days = 31
+[[spacecraft.THB.groups.B.products]]
+id = "cda/THB_L2_FGM/thb_fgs_gsm"
+unit = "nT GSM (All Qs)"
+columns = ["Bx FGS-D", "By FGS-D", "Bz FGS-D"]
+
+[spacecraft.THB.groups.Np]
+frame = "none"
+cadence_s = 3
+fetch_days = 31
+[[spacecraft.THB.groups.Np.products]]
+id = "cda/THB_L2_MOM/thb_peim_density"
+unit = "cm^-3 (All Qs)"
+columns = ["N_ion MOM ESA-B"]
+
+[spacecraft.THB.groups.V]
+frame = "GSM"
+cadence_s = 3
+fetch_days = 31
+[[spacecraft.THB.groups.V.products]]
+id = "cda/THB_L2_MOM/thb_peim_velocity_gsm"
+unit = "km/s (All Qs)"
+columns = ["Vx_ion GSM MOM ESA-B", "Vy_ion GSM MOM ESA-B", "Vz_ion GSM MOM ESA-B"]
+
+[spacecraft.THB.groups.T]
+frame = "none"
+cadence_s = 3
+fetch_days = 31
+kelvin_from = "eV"
+[[spacecraft.THB.groups.T.products]]
+id = "cda/THB_L2_MOM/thb_peim_t3_mag"
+unit = "eV (All Qs)"
+columns = ["Tx_ion FA MOM ESA-B", "Ty_ion FA MOM ESA-B", "Tz_ion FA MOM ESA-B"]
+
+[spacecraft.THC]
+start = "2007-09-01"
+end = "2026-07-01T00:00"
+position = "ssc/themisc"
+
+[spacecraft.THC.groups.B]
+frame = "GSM"
+cadence_s = 3
+fetch_days = 31
+[[spacecraft.THC.groups.B.products]]
+id = "cda/THC_L2_FGM/thc_fgs_gsm"
+unit = "nT GSM (All Qs)"
+columns = ["Bx FGS-D", "By FGS-D", "Bz FGS-D"]
+
+[spacecraft.THC.groups.Np]
+frame = "none"
+cadence_s = 3
+fetch_days = 31
+[[spacecraft.THC.groups.Np.products]]
+id = "cda/THC_L2_MOM/thc_peim_density"
+unit = "cm^-3 (All Qs)"
+columns = ["N_ion MOM ESA-C"]
+
+[spacecraft.THC.groups.V]
+frame = "GSM"
+cadence_s = 3
+fetch_days = 31
+[[spacecraft.THC.groups.V.products]]
+id = "cda/THC_L2_MOM/thc_peim_velocity_gsm"
+unit = "km/s (All Qs)"
+columns = ["Vx_ion GSM MOM ESA-C", "Vy_ion GSM MOM ESA-C", "Vz_ion GSM MOM ESA-C"]
+
+[spacecraft.THC.groups.T]
+frame = "none"
+cadence_s = 3
+fetch_days = 31
+kelvin_from = "eV"
+[[spacecraft.THC.groups.T.products]]
+id = "cda/THC_L2_MOM/thc_peim_t3_mag"
+unit = "eV (All Qs)"
+columns = ["Tx_ion FA MOM ESA-C", "Ty_ion FA MOM ESA-C", "Tz_ion FA MOM ESA-C"]
+
+[spacecraft.THD]
+start = "2007-09-01"
+end = "2026-07-01T00:00"
+position = "ssc/themisd"
+
+[spacecraft.THD.groups.B]
+frame = "GSM"
+cadence_s = 3
+fetch_days = 31
+[[spacecraft.THD.groups.B.products]]
+id = "cda/THD_L2_FGM/thd_fgs_gsm"
+unit = "nT GSM (All Qs)"
+columns = ["Bx FGS-D", "By FGS-D", "Bz FGS-D"]
+
+[spacecraft.THD.groups.Np]
+frame = "none"
+cadence_s = 3
+fetch_days = 31
+[[spacecraft.THD.groups.Np.products]]
+id = "cda/THD_L2_MOM/thd_peim_density"
+unit = "cm^-3 (All Qs)"
+columns = ["N_ion MOM ESA-D"]
+
+[spacecraft.THD.groups.V]
+frame = "GSM"
+cadence_s = 3
+fetch_days = 31
+[[spacecraft.THD.groups.V.products]]
+id = "cda/THD_L2_MOM/thd_peim_velocity_gsm"
+unit = "km/s (All Qs)"
+columns = ["Vx_ion GSM MOM ESA-D", "Vy_ion GSM MOM ESA-D", "Vz_ion GSM MOM ESA-D"]
+
+[spacecraft.THD.groups.T]
+frame = "none"
+cadence_s = 3
+fetch_days = 31
+kelvin_from = "eV"
+[[spacecraft.THD.groups.T.products]]
+id = "cda/THD_L2_MOM/thd_peim_t3_mag"
+unit = "eV (All Qs)"
+columns = ["Tx_ion FA MOM ESA-D", "Ty_ion FA MOM ESA-D", "Tz_ion FA MOM ESA-D"]
+
+[spacecraft.THE]
+start = "2007-09-01"
+end = "2026-02-24T00:00"
+position = "ssc/themise"
+
+[spacecraft.THE.groups.B]
+frame = "GSM"
+cadence_s = 3
+fetch_days = 31
+[[spacecraft.THE.groups.B.products]]
+id = "cda/THE_L2_FGM/the_fgs_gsm"
+unit = "nT GSM (All Qs)"
+columns = ["Bx FGS-D", "By FGS-D", "Bz FGS-D"]
+
+[spacecraft.THE.groups.Np]
+frame = "none"
+cadence_s = 3
+fetch_days = 31
+[[spacecraft.THE.groups.Np.products]]
+id = "cda/THE_L2_MOM/the_peim_density"
+unit = "cm^-3 (All Qs)"
+columns = ["N_ion MOM ESA-E"]
+
+[spacecraft.THE.groups.V]
+frame = "GSM"
+cadence_s = 3
+fetch_days = 31
+[[spacecraft.THE.groups.V.products]]
+id = "cda/THE_L2_MOM/the_peim_velocity_gsm"
+unit = "km/s (All Qs)"
+columns = ["Vx_ion GSM MOM ESA-E", "Vy_ion GSM MOM ESA-E", "Vz_ion GSM MOM ESA-E"]
+
+[spacecraft.THE.groups.T]
+frame = "none"
+cadence_s = 3
+fetch_days = 31
+kelvin_from = "eV"
+[[spacecraft.THE.groups.T.products]]
+id = "cda/THE_L2_MOM/the_peim_t3_mag"
+unit = "eV (All Qs)"
+columns = ["Tx_ion FA MOM ESA-E", "Ty_ion FA MOM ESA-E", "Tz_ion FA MOM ESA-E"]
+
+[spacecraft.MMS1]
+start = "2015-09-01"
+end = "2026-07-01T00:00"
+position = "ssc/mms1"
+
+[spacecraft.MMS1.groups.B]
+frame = "GSM"
+cadence_s = 0.125
+fetch_days = 1
+[[spacecraft.MMS1.groups.B.products]]
+id = "cda/MMS1_FGM_SRVY_L2/mms1_fgm_b_gsm_srvy_l2"
+unit = "nT (all flags)"
+columns = ["Bx GSM", "By GSM", "Bz GSM"]
+
+[spacecraft.MMS1.groups.Np]
+frame = "none"
+cadence_s = 4.5
+fetch_days = 31
+[[spacecraft.MMS1.groups.Np.products]]
+id = "cda/MMS1_FPI_FAST_L2_DIS-MOMS/mms1_dis_numberdensity_fast"
+unit = "cm^-3"
+columns = ["N"]
+
+[spacecraft.MMS1.groups.V]
+frame = "GSE"
+cadence_s = 4.5
+fetch_days = 31
+[[spacecraft.MMS1.groups.V.products]]
+id = "cda/MMS1_FPI_FAST_L2_DIS-MOMS/mms1_dis_bulkv_gse_fast"
+unit = "km/s"
+columns = ["Vx_GSE", "Vy_GSE", "Vz_GSE"]
+
+[spacecraft.MMS1.groups.T]
+frame = "none"
+cadence_s = 4.5
+fetch_days = 31
+kelvin_from = "eV"
+[[spacecraft.MMS1.groups.T.products]]
+id = "cda/MMS1_FPI_FAST_L2_DIS-MOMS/mms1_dis_temppara_fast"
+unit = "eV"
+columns = ["eT_para"]
+[[spacecraft.MMS1.groups.T.products]]
+id = "cda/MMS1_FPI_FAST_L2_DIS-MOMS/mms1_dis_tempperp_fast"
+unit = "eV"
+columns = ["eT_perp"]
+
+[spacecraft.C1]
+start = "2001-01-11"
+end = "2020-06-18"
+position = "ssc/cluster1"
+
+[spacecraft.C1.groups.B]
+frame = "GSE"
+cadence_s = 4
+fetch_days = 31
+[[spacecraft.C1.groups.B.products]]
+id = "csa/C1_CP_FGM_SPIN/B_vec_xyz_gse__C1_CP_FGM_SPIN"
+unit = "nT"
+columns = ["Bx", "By", "Bz"]
+
+[spacecraft.C1.groups.Np]
+frame = "none"
+cadence_s = 4
+fetch_days = 31
+[[spacecraft.C1.groups.Np.products]]
+id = "csa/C1_CP_CIS-HIA_ONBOARD_MOMENTS/density__C1_CP_CIS-HIA_ONBOARD_MOMENTS"
+unit = "particles cm^-3"
+columns = ["density__C1_CP_CIS-HIA_ONBOARD_MOMENTS"]
+
+[spacecraft.C1.groups.V]
+frame = "GSE"
+cadence_s = 4
+fetch_days = 31
+[[spacecraft.C1.groups.V.products]]
+id = "csa/C1_CP_CIS-HIA_ONBOARD_MOMENTS/velocity_gse__C1_CP_CIS-HIA_ONBOARD_MOMENTS"
+unit = "km s^-1"
+columns = ["x", "y", "z"]
+
+[spacecraft.C1.groups.T]
+frame = "none"
+cadence_s = 4
+fetch_days = 31
+kelvin_from = "MK"
+[[spacecraft.C1.groups.T.products]]
+id = "csa/C1_CP_CIS-HIA_ONBOARD_MOMENTS/temp_par__C1_CP_CIS-HIA_ONBOARD_MOMENTS"
+unit = "MK"
+columns = ["temp_par__C1_CP_CIS-HIA_ONBOARD_MOMENTS"]
+[[spacecraft.C1.groups.T.products]]
+id = "csa/C1_CP_CIS-HIA_ONBOARD_MOMENTS/temp_perp__C1_CP_CIS-HIA_ONBOARD_MOMENTS"
+unit = "MK"
+columns = ["temp_perp__C1_CP_CIS-HIA_ONBOARD_MOMENTS"]
+
+[spacecraft.C3]
+start = "2001-01-11"
+end = "2009-11-13"
+position = "ssc/cluster3"
+
+[spacecraft.C3.groups.B]
+frame = "GSE"
+cadence_s = 4
+fetch_days = 31
+[[spacecraft.C3.groups.B.products]]
+id = "csa/C3_CP_FGM_SPIN/B_vec_xyz_gse__C3_CP_FGM_SPIN"
+unit = "nT"
+columns = ["Bx", "By", "Bz"]
+
+[spacecraft.C3.groups.Np]
+frame = "none"
+cadence_s = 4
+fetch_days = 31
+[[spacecraft.C3.groups.Np.products]]
+id = "csa/C3_CP_CIS-HIA_ONBOARD_MOMENTS/density__C3_CP_CIS-HIA_ONBOARD_MOMENTS"
+unit = "particles cm^-3"
+columns = ["density__C3_CP_CIS-HIA_ONBOARD_MOMENTS"]
+
+[spacecraft.C3.groups.V]
+frame = "GSE"
+cadence_s = 4
+fetch_days = 31
+[[spacecraft.C3.groups.V.products]]
+id = "csa/C3_CP_CIS-HIA_ONBOARD_MOMENTS/velocity_gse__C3_CP_CIS-HIA_ONBOARD_MOMENTS"
+unit = "km s^-1"
+columns = ["x", "y", "z"]
+
+[spacecraft.C3.groups.T]
+frame = "none"
+cadence_s = 4
+fetch_days = 31
+kelvin_from = "MK"
+[[spacecraft.C3.groups.T.products]]
+id = "csa/C3_CP_CIS-HIA_ONBOARD_MOMENTS/temp_par__C3_CP_CIS-HIA_ONBOARD_MOMENTS"
+unit = "MK"
+columns = ["temp_par__C3_CP_CIS-HIA_ONBOARD_MOMENTS"]
+[[spacecraft.C3.groups.T.products]]
+id = "csa/C3_CP_CIS-HIA_ONBOARD_MOMENTS/temp_perp__C3_CP_CIS-HIA_ONBOARD_MOMENTS"
+unit = "MK"
+columns = ["temp_perp__C3_CP_CIS-HIA_ONBOARD_MOMENTS"]
+
+[spacecraft.DS1]
+start = "2004-02-04"
+end = "2007-10-16"
+position = "ssc/doublestar1"
+
+[spacecraft.DS1.groups.B]
+frame = "GSE"
+cadence_s = 4
+fetch_days = 31
+[[spacecraft.DS1.groups.B.products]]
+id = "csa/D1_CP_FGM_SPIN/B_vec_xyz_gse__D1_CP_FGM_SPIN"
+unit = "nT"
+columns = ["Bx", "By", "Bz"]
+
+[spacecraft.DS1.groups.Np]
+frame = "none"
+cadence_s = 4
+fetch_days = 31
+[[spacecraft.DS1.groups.Np.products]]
+id = "csa/D1_CP_HIA_ONBOARD_MOMENTS/density__D1_CP_HIA_ONBOARD_MOMENTS"
+unit = "particles cm^-3"
+columns = ["density__D1_CP_HIA_ONBOARD_MOMENTS"]
+
+[spacecraft.DS1.groups.V]
+frame = "GSE"
+cadence_s = 4
+fetch_days = 31
+[[spacecraft.DS1.groups.V.products]]
+id = "csa/D1_CP_HIA_ONBOARD_MOMENTS/velocity_gse__D1_CP_HIA_ONBOARD_MOMENTS"
+unit = "km s^-1"
+columns = ["x", "y", "z"]
+
+[spacecraft.DS1.groups.T]
+frame = "none"
+cadence_s = 4
+fetch_days = 31
+kelvin_from = "MK"
+[[spacecraft.DS1.groups.T.products]]
+id = "csa/D1_CP_HIA_ONBOARD_MOMENTS/temp_par__D1_CP_HIA_ONBOARD_MOMENTS"
+unit = "MK"
+columns = ["temp_par__D1_CP_HIA_ONBOARD_MOMENTS"]
+[[spacecraft.DS1.groups.T.products]]
+id = "csa/D1_CP_HIA_ONBOARD_MOMENTS/temp_perp__D1_CP_HIA_ONBOARD_MOMENTS"
+unit = "MK"
+columns = ["temp_perp__D1_CP_HIA_ONBOARD_MOMENTS"]
+
+[omni]
+start = "2000-01-01"
+product = "cda/OMNI_HRO2_1MIN"
+
+[omni.groups]
+B = ["Bx", "By", "Bz"]
+V = ["Vx", "Vy", "Vz"]
+Np = ["Np"]
+T = ["T"]
+Pressure = ["Pressure"]
+Beta = ["Beta"]
+Mach_num = ["Mach_num"]
+BSN_x = ["BSN_x"]
+
+# OMNI-only MAD floors (Q7); B, Np, V, T use the floors of pipeline.toml.
+[omni.mad_floor]
+Pressure = 0.01
+Beta = 0.01
+Mach_num = 0.1
+BSN_x = 0.01
+
+[omni.variables.Bx]
+id = "cda/OMNI_HRO2_1MIN/BX_GSE"
+unit = "nT"
+columns = ["Bx, GSE"]
+
+[omni.variables.By]
+id = "cda/OMNI_HRO2_1MIN/BY_GSM"
+unit = "nT"
+columns = ["By, GSM"]
+
+[omni.variables.Bz]
+id = "cda/OMNI_HRO2_1MIN/BZ_GSM"
+unit = "nT"
+columns = ["Bz, GSM"]
+
+[omni.variables.Np]
+id = "cda/OMNI_HRO2_1MIN/proton_density"
+unit = "n/cc"
+columns = ["Proton density"]
+
+[omni.variables.Vx]
+id = "cda/OMNI_HRO2_1MIN/Vx"
+unit = "km/s"
+columns = ["Vx Velocity, GSE"]
+
+[omni.variables.Vy]
+id = "cda/OMNI_HRO2_1MIN/Vy"
+unit = "km/s"
+columns = ["Vy Velocity, GSE"]
+
+[omni.variables.Vz]
+id = "cda/OMNI_HRO2_1MIN/Vz"
+unit = "km/s"
+columns = ["Vz Velocity, GSE"]
+
+[omni.variables.T]
+id = "cda/OMNI_HRO2_1MIN/T"
+unit = "K"
+columns = ["temperature"]
+
+[omni.variables.Pressure]
+id = "cda/OMNI_HRO2_1MIN/Pressure"
+unit = "nPa"
+columns = ["Flow pressure"]
+
+[omni.variables.Beta]
+id = "cda/OMNI_HRO2_1MIN/Beta"
+columns = ["Plasma Beta"]
+
+[omni.variables.Mach_num]
+id = "cda/OMNI_HRO2_1MIN/Mach_num"
+columns = ["Alfven Mach No."]
+
+[omni.variables.BSN_x]
+id = "cda/OMNI_HRO2_1MIN/BSN_x"
+unit = "Re"
+columns = ["x (BSN), GSE"]

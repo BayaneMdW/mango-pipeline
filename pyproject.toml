@@ -1,0 +1,121 @@
+[project.urls]
+Repository = "https://github.com/LaboratoryOfPlasmaPhysics/mango-pipeline"
+
+[project]
+name = "mango-pipeline"
+description = "Pipeline building the MANGO magnetospheric dataset from public archives through speasy"
+readme = "README.md"
+license = "GPL-3.0-or-later"
+requires-python = ">=3.11,<4.0"
+dynamic = ["version"]
+
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Typing :: Typed",
+    "Topic :: Scientific/Engineering :: Physics",
+]
+
+dependencies = [
+    "speasy>=1.9.1,<1.10",
+    "spacepy>=0.7,<0.8",
+    "numpy>=1.26",
+    "scipy>=1.11",
+    "polars>=1.0",
+    "pyarrow>=18.0",
+    "cyclopts>=4.10.1",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.0.2",
+    "pytest-sugar>=1.1.1",
+    "ruff>=0.15.1",
+    "codespell>=2.4.1",
+    "basedpyright>=1.38.0",
+]
+
+[project.scripts]
+mango-pipeline = "mango_pipeline.cli:app"
+
+
+# ---- Build system ----
+
+[build-system]
+requires = ["hatchling", "uv-dynamic-versioning"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+source = "uv-dynamic-versioning"
+
+[tool.uv-dynamic-versioning]
+vcs = "git"
+style = "pep440"
+bump = true
+fallback-version = "0.0.0"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mango_pipeline"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"src/mango_pipeline/data" = "mango_pipeline/data"
+
+
+# ---- Settings ----
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "UP", "B", "I"]
+ignore = [
+    "E501",
+    "E402",
+    "E731",
+    "W191",
+    "E111",
+    "E114",
+    "E117",
+    "D206",
+    "D300",
+    "Q000",
+    "Q001",
+    "Q002",
+    "Q003",
+    "COM812",
+    "COM819",
+    "ISC002",
+]
+
+[tool.basedpyright]
+include = ["src", "tests"]
+# Fail CI on type errors only; warnings stay visible in the log.
+failOnWarnings = false
+extraPaths = ["tests"]
+reportIgnoreCommentWithoutRule = false
+reportUnnecessaryTypeIgnoreComment = false
+reportMissingTypeStubs = false
+reportUnusedCallResult = false
+reportAny = false
+reportExplicitAny = false
+reportImplicitStringConcatenation = false
+reportUnreachable = false
+
+[tool.codespell]
+ignore-words-list = "msh,msp,tha,thb,thc,thd,the,theses"
+skip = "*/_build/*,uv.lock,.git"
+
+[tool.pytest.ini_options]
+python_files = ["*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+testpaths = ["tests"]
+filterwarnings = []
+addopts = "-m 'not network'"
+markers = ["network: needs network access to the public archives (skipped by default)"]
