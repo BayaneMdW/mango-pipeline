@@ -12,6 +12,8 @@ position_margin_s = 600.0
 re_km = 6378.16
 # Exclusive bound: the release ends 2026-06-30 inclusive.
 release_end = "2026-07-01T00:00"
+# Months processed in parallel by `run_spacecraft` (1 = in-process loop). Does not change the output.
+processes = 1
 # Overridden by the environment variable MANGO_PIPELINE_OUTPUT.
 output_root = "~/mango-pipeline-output"
 

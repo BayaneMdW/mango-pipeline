@@ -65,7 +65,13 @@ class PipelineParams:
     position_margin_s: float
     re_km: float
     release_end: np.datetime64
-    output_root: Path
+    processes: int  # months processed in parallel; non-gating (not in provenance)
+    output_root: Path  # non-gating (not in provenance)
+
+
+# Settings that change where or how fast the pipeline runs, never what it produces: excluded from
+# provenance and from the rebuild decision.
+NON_GATING_PARAMS: tuple[str, ...] = ("output_root", "processes")
 
 
 def _read(name: str) -> dict[str, Any]:
@@ -143,7 +149,9 @@ def _jsonable(value: Any) -> Any:
 
 
 def as_dict(cfg: Any) -> dict[str, Any]:
-    """JSON-serialisable view of a config, for provenance (datetimes ISO, output_root dropped)."""
+    """JSON-serialisable view of a config, for provenance (datetimes ISO, non-gating settings
+    ``NON_GATING_PARAMS`` dropped)."""
     out = _jsonable(cfg)
-    out.pop("output_root", None)
+    for key in NON_GATING_PARAMS:
+        out.pop(key, None)
     return out

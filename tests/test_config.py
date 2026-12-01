@@ -69,3 +69,9 @@ def test_as_dict_is_json():
     params = as_dict(load_params())
     json.dumps(params)
     assert "output_root" not in params
+
+
+def test_processes_default_and_not_in_provenance():
+    params = load_params()
+    assert params.processes == 1
+    assert "processes" not in as_dict(params)  # non-gating, like output_root
