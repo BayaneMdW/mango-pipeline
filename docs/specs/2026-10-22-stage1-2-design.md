@@ -1,6 +1,6 @@
 # Stages 1+2 design: spacecraft data → 5 s
 
-Status: validated, 2026-10-22. Implementation plan: `docs/specs/2026-10-22-stage1-2-plan.md`. Source: design session with Nicolas Aunai, 2026-10-22.
+Status: validated, 2026-10-22; implementation decisions 2026-12-01 in §9. Implementation plan: `docs/specs/2026-10-22-stage1-2-plan.md`. Source: design session with Nicolas Aunai, 2026-10-22.
 Sections marked **Decided** were agreed with Nicolas. **Proposal** and **To confirm** are not.
 
 ## 1. Scope
@@ -39,7 +39,8 @@ Cluster, DS and MMS moments/B from AMDA; MMS positions from SSC. The Nov 2024 re
 
 Per product, before any averaging:
 
-1. Select the quantity's columns (names checked), then
+1. Select the quantity's columns (names checked for multi-column products; single-column products:
+   count checked, label recorded — §9 D4), then
    `sanitized(drop_fill_values=True, drop_nan_and_inf=True, drop_out_of_range_values=False)`: a
    sample with any bad component is dropped. Duplicate timestamps: first kept, counted. Units are
    checked against the archive's verbatim unit string. No physical thresholds, no quality flags (issue #1).
@@ -47,10 +48,11 @@ Per product, before any averaging:
 2. **Hampel filter** on each component: window 5 samples (2 each side), outlier if
    `|x − median| > k · 1.4826 · max(MAD, floor)` with k = 3. Outliers become NaN, never the median.
    A flagged component drops the whole sample of its quantity group (B, V, Np, T).
-   The window never spans a data gap: each continuous segment is filtered alone, the window clipped
-   to it (gap = dt > 3 × cadence, Q5): edge samples use a one-sided window of ≥ 3 samples, so a step
-   right after a gap is kept and only a sample differing from its in-segment neighbours is flagged;
-   segments of < 3 samples are not filtered and are counted.
+   The window never spans a data gap: each continuous segment is filtered alone (gap = dt > 3 ×
+   cadence, Q5). In a segment of ≥ 5 samples every sample is judged on a full 5-sample window,
+   slid inward at the segment edges (§9 D1), so a step right after a gap is kept and a 1–2-sample
+   excursion is removed wherever it sits; segments of 3–4 samples use the window clipped to the
+   segment; segments of < 3 samples are not filtered and are counted per sample (§9 D2).
    Chunks are fetched with a 600 s overlap (OMNI 3600 s) so the result does not depend on chunk
    boundaries. Flagged samples are counted.
 3. Quantity groups: **B** (3), **Np** (1), **V** (3), **T** (T∥, T⊥; THEMIS: 3 field-aligned
@@ -71,6 +73,7 @@ Per product, before any averaging:
 - **Frames:** GSM from the archive when available (THEMIS B and V, MMS B). Otherwise GSE→GSM with
   spacepy as v1 did (`Coords(v, 'GSE', 'car')`, `.ticks = Ticktock(times, 'ISO')`,
   `.convert('GSM', 'car')`), applied to the 5 s means as in v1 (MMS V, Cluster/DS B and V).
+  Exact, no approximation; it costs ~1.15 ms per row, so months run in parallel (§9 D3).
 
 ## 5. Positions (Decided)
 
@@ -161,3 +164,45 @@ stamps the start of the minute; pairing will need it).
 
 - **Q6 — decided (a)**, see table. **Q7 — decided**: OMNI-only MAD floors Pressure 0.01 nPa,
   Beta 0.01, Mach_num 0.1, BSN_x 0.01 R_E; B, Np, V, T as spacecraft.
+
+## 9. Decisions during implementation (Nicolas, 2026-12-01)
+
+Taken while executing the plan (Tasks 1–8 done; 9–11 not started). They override earlier text.
+
+- **D1 — Hampel edges: sliding window.** The clipped 3–4-sample edge window gave wrong results
+  (segment start `0, 50, 50, 0, 0…`: the good sample 0 flagged, the first 50 kept; `50, 50, 0, 0…`
+  kept entirely). Segments of ≥ 2h+1 samples now use a full window shifted inward at the edges;
+  3..2h samples keep the clipped window; < 3 are not filtered. Cost: a genuine level change in the
+  2 samples next to a gap is flagged, as it already is inside a segment.
+- **D2 — `unfiltered` per sample.** `hampel()` returns a per-sample bool mask instead of a count,
+  so `n_unfiltered` is counted after trimming the overlap (a single number per fetched piece made
+  it depend on chunking).
+- **D3 — GSE→GSM exact, months in parallel.** spacepy as v1, no interpolated rotation; months run
+  in parallel, `processes` in `pipeline.toml` (default 1; ~30 on kaa). `processes`, like
+  `output_root`, does not gate the rebuild.
+- **D4 — Single-column labels not checked.** CSA labels single-column products differently from
+  file to file (C1 HIA density: `density__C1_CP_CIS-HIA_ONBOARD_MOMENTS` in 2001-03 and for C3 in
+  2005-01, `Ion density` for C1 in 2005-01; speasy 1.9.1 `csa/__init__.py:167-196`). For
+  single-column products the loader checks there is exactly one column, keeps the unit check, and
+  records the label returned in provenance. Multi-column products keep the exact name check.
+  CSA FGM columns are `Bx, By, Bz` (real call), CSA moments V `x, y, z`.
+- **D5 — `tests/synthetic.py` may import speasy** (it builds SpeasyVariable objects); production
+  code imports speasy only in `fetch.py`.
+- **CSA and `HTTP_PROXY` (fact, checked):** speasy 1.9.1 disables CSA whenever `HTTP_PROXY` is
+  present, even empty (`csa/__init__.py:157`, `is not None`). `speasy_fetch` raises for `csa/`
+  products whenever the variable exists.
+- **Checksum encoding:** rows hashed as one structured array (int64 ns time, float64 values) in
+  time order, after a header `(product id, t0, t1, "<f8", ncomp)`; positions are checksummed too.
+- **T raw count:** `n_raw` for T adds the T∥ and T⊥ samples (plan convention), so
+  `n_unfiltered / n_raw` for T reads half the per-row ratio.
+
+**Still open (asked, not answered):** (a) a failing month deletes the month's previous Parquet
+(implemented; recommended to keep); (b) leave `release_end`, spacecraft start/end and `fetch_days`
+out of the rebuild key (recommended; as is, the next release rebuilds every month); (c) Hampel
+flags ~13 % of B and V samples on one turbulent C1 hour (2005-01-01 00:30–01:30, 438 of 720 bins
+kept) — to decide at Task 11 with plots (k or window are config values).
+
+**Data caveats:** CDAWeb was down (NASA side) on 2026-12-01: CDAWeb unit/column strings come from
+master CDFs, to confirm with `tests/fixtures/record.py --only cda` (44 tests skip until then).
+DS1 HIA: a fresh CSA request returns nothing (speasy#413), but the SciQLop cache returns data for
+2005-01-01 (881 samples), which masks the bug.
