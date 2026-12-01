@@ -17,6 +17,8 @@ from speasy.products.variable import SpeasyVariable
 from mango_pipeline.config import ProductConfig, SpacecraftConfig
 
 FILL = -1e31
+POSITION_CADENCE_S = 60.0
+RE_KM = 6378.16
 _NS = "datetime64[ns]"
 Interval = tuple[np.datetime64, np.datetime64]
 
@@ -40,7 +42,10 @@ class SyntheticFetcher:
     FILLVAL; ``spikes``: (time, column index, value); ``duplicates``: times whose row is repeated
     with +1000 added; ``missing``: ids returning None; ``empty``: ids returning an empty variable;
     ``extra_columns``: unselected columns appended (e.g. MMS "Bt"), set to 5; ``unit_override`` and
-    ``column_override`` replace what the archive "returns".
+    ``column_override`` replace what the archive "returns"; ``offsets``: (product, value) added to
+    every sample of the product (an upstream reprocessing).
+    The position product (``spacecraft.position``) is served too: a smooth orbit in km every 60 s,
+    columns X Y Z, unit "km", no FILLVAL (as SSC); gaps, missing and empty apply to it.
     """
 
     def __init__(
@@ -56,6 +61,7 @@ class SyntheticFetcher:
         extra_columns: dict[str, list[str]] | None = None,
         unit_override: dict[str, str | None] | None = None,
         column_override: dict[str, list[str]] | None = None,
+        offsets: dict[str, float] | None = None,
     ):
         self.spacecraft = spacecraft
         self.gaps = gaps or {}
@@ -67,8 +73,11 @@ class SyntheticFetcher:
         self.extra_columns = extra_columns or {}
         self.unit_override = unit_override or {}
         self.column_override = column_override or {}
+        self.offsets = offsets or {}
 
     def _find(self, product: str) -> tuple[ProductConfig, float]:
+        if product == self.spacecraft.position:
+            return ProductConfig(id=product, unit="km", columns=("X", "Y", "Z")), POSITION_CADENCE_S
         for group in self.spacecraft.groups.values():
             for p in group.products:
                 if p.id == product:
@@ -82,7 +91,10 @@ class SyntheticFetcher:
         columns = list(self.column_override.get(product, cfg.columns))
         extras = self.extra_columns.get(product, [])
         unit = self.unit_override.get(product, cfg.unit)
-        meta = {"FILLVAL": FILL, "UNITS": unit} if unit is not None else {"FILLVAL": FILL}
+        is_position = product == self.spacecraft.position
+        meta: dict[str, Any] = {} if is_position else {"FILLVAL": FILL}
+        if unit is not None:
+            meta["UNITS"] = unit
         ncol = len(columns) + len(extras)
         if product in self.empty:
             return make_variable(
@@ -98,9 +110,16 @@ class SyntheticFetcher:
         sec = ti / 1e9
         phase = zlib.crc32(product.encode()) % 7
         vals = np.empty((len(ti), ncol), dtype="f4")
-        for j in range(len(columns)):
-            vals[:, j] = 20.0 + 5.0 * np.sin(2 * np.pi * sec / 900.0 + phase + j)
-        vals[:, len(columns) :] = 5.0
+        if is_position:  # a slow orbit, 6 to 10 R_E
+            day = 2 * np.pi * sec / 86400.0
+            vals[:, 0] = RE_KM * (8.0 + 2.0 * np.sin(day))
+            vals[:, 1] = RE_KM * 3.0 * np.cos(day)
+            vals[:, 2] = RE_KM * (1.0 + np.sin(2.0 * day))
+        else:
+            for j in range(len(columns)):
+                vals[:, j] = 20.0 + 5.0 * np.sin(2 * np.pi * sec / 900.0 + phase + j)
+            vals[:, len(columns) :] = 5.0
+        vals[:, : len(columns)] += self.offsets.get(product, 0.0)
         time = ti.astype(_NS)
         for t, col, value in self.spikes.get(product, []):
             vals[time == np.datetime64(t, "ns"), col] = value
@@ -117,6 +136,24 @@ class SyntheticFetcher:
                 time = np.insert(time, i + 1, time[i])
                 vals = np.insert(vals, i + 1, vals[i] + 1000.0, axis=0)
         return make_variable(time, vals, meta, product, columns + extras)
+
+
+class FailingFetcher:
+    """Wraps a fetcher and raises ``RuntimeError`` for requests starting in ``[fail_from, fail_to)``.
+
+    Picklable (plain attributes), for month-level error handling in parallel runs.
+    """
+
+    def __init__(self, inner: Any, fail_from: np.datetime64, fail_to: np.datetime64):
+        self.inner = inner
+        self.fail_from = np.datetime64(fail_from, "ns")
+        self.fail_to = np.datetime64(fail_to, "ns")
+
+    def __call__(self, product: str, t0: np.datetime64, t1: np.datetime64) -> SpeasyVariable | None:
+        start = np.datetime64(t0, "ns")
+        if self.fail_from <= start < self.fail_to:
+            raise RuntimeError(f"archive unreachable for {product} at {start}")
+        return self.inner(product, t0, t1)
 
 
 def npz_name(product: str) -> str:

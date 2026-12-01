@@ -1,0 +1,564 @@
+import dataclasses
+import json
+import shutil
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import polars as pl
+import pytest
+from polars.testing import assert_frame_equal
+from synthetic import FILL, FailingFetcher, RecordedFetcher, SyntheticFetcher, npz_name
+
+from mango_pipeline import DATA_VERSION
+from mango_pipeline.config import PipelineParams, SpacecraftConfig, load_params, load_spacecraft
+from mango_pipeline.provenance import write_atomic
+from mango_pipeline.stages import spacecraft as stage
+from mango_pipeline.stages.spacecraft import (
+    COLUMNS,
+    MonthResult,
+    build_month,
+    month_paths,
+    month_spans,
+    process_group,
+    run_spacecraft,
+)
+
+S = np.timedelta64(1, "s")
+
+
+def D(s: str) -> np.datetime64:
+    return np.datetime64(s, "ns")
+
+
+def _fake_last_update(product: str) -> str | None:
+    return "2024-05-06T07:08:09" if product.startswith("csa/") else None
+
+
+@pytest.fixture(autouse=True)
+def _no_csa_network(monkeypatch: pytest.MonkeyPatch) -> None:
+    """CSA product_last_update is a network call: never let a test reach it."""
+    monkeypatch.setattr(stage, "product_last_update", _fake_last_update)
+
+
+@pytest.fixture
+def params(tmp_path: Path) -> PipelineParams:
+    return dataclasses.replace(load_params(), output_root=tmp_path)
+
+
+class Synth:
+    """Clipped spacecraft configs, seen by run_spacecraft through load_spacecraft."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch):
+        self.monkeypatch = monkeypatch
+        self.sc = self.clip("THA", "2015-03-01", "2015-03-02")  # one month of one day
+
+    def clip(self, name: str, start: str, end: str, fetch_days: int | None = None):
+        sc = dataclasses.replace(load_spacecraft(name), start=D(start), end=D(end))
+        if fetch_days is not None:
+            sc = with_fetch_days(sc, fetch_days)
+        self.monkeypatch.setattr(stage, "load_spacecraft", lambda n: sc)
+        self.sc = sc
+        return sc
+
+    def fetcher(self, **defects: Any) -> SyntheticFetcher:
+        return SyntheticFetcher(self.sc, **defects)
+
+    def ids(self, group: str) -> list[str]:
+        return [p.id for p in self.sc.groups[group].products]
+
+
+@pytest.fixture
+def synthetic(monkeypatch: pytest.MonkeyPatch) -> Synth:
+    return Synth(monkeypatch)
+
+
+def with_fetch_days(sc: SpacecraftConfig, days: int) -> SpacecraftConfig:
+    groups = {k: dataclasses.replace(g, fetch_days=days) for k, g in sc.groups.items()}
+    return dataclasses.replace(sc, groups=groups)
+
+
+def _paths(params: PipelineParams, month: str = "2015-03") -> tuple[Path, Path]:
+    return month_paths(params.output_root, "THA", month)
+
+
+def _mtimes(*paths: Path) -> list[int]:
+    return [p.stat().st_mtime_ns for p in paths]
+
+
+def _edit_json(path: Path, edit: Any) -> None:
+    prov = json.loads(path.read_text())
+    edit(prov)
+    path.write_text(json.dumps(prov))
+
+
+# ---- grid, columns, recorded data ----
+
+
+def _check_grid_and_columns(df: pl.DataFrame) -> None:
+    assert df.columns == list(COLUMNS)
+    assert df.schema["time"] == pl.Datetime("ns", "UTC")
+    assert df.height > 0
+    t = df["time"].dt.replace_time_zone(None).to_numpy().astype("datetime64[ns]").astype("int64")
+    assert (np.diff(t) > 0).all()  # sorted and unique
+    assert set((t % 5_000_000_000).tolist()) == {2_500_000_000}  # :02.5 and :07.5
+    for c in COLUMNS[1:]:
+        assert df[c].null_count() == 0
+    assert (df["n_B"] > 0).all() and (df["n_T"] > 0).all()
+
+
+def test_tha_grid_and_columns(recorded_fetch, require_recorded, params):
+    sc = load_spacecraft("THA")
+    require_recorded(*[p.id for g in sc.groups.values() for p in g.products], sc.position)
+    df, prov = build_month(sc, params, recorded_fetch, D("2015-03-17T00:00"), D("2015-03-17T02:00"))
+    pq, js = month_paths(params.output_root, "THA", "2015-03")
+    write_atomic(df, prov, pq, js)
+    _check_grid_and_columns(pl.read_parquet(pq))
+
+
+C1_T0, C1_T1 = D("2005-01-01T00:30"), D("2005-01-01T01:30")
+
+
+@pytest.fixture(scope="module")
+def c1_month(recorded_fetch: RecordedFetcher) -> tuple[pl.DataFrame, dict[str, Any]]:
+    """C1 recorded hour, built once (the GSE rotation is slow)."""
+    sc = load_spacecraft("C1")
+    for pid in [p.id for g in sc.groups.values() for p in g.products] + [sc.position]:
+        if not (recorded_fetch.directory / npz_name(pid)).exists():
+            pytest.skip(f"fixture not recorded yet: {pid}")
+    params = load_params()
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(stage, "product_last_update", _fake_last_update)
+        return build_month(sc, params, recorded_fetch, C1_T0, C1_T1)
+
+
+def test_c1_grid_and_columns(c1_month, tmp_path):
+    df, prov = c1_month
+    pq, js = tmp_path / "c1.parquet", tmp_path / "c1.json"
+    write_atomic(df, prov, pq, js)
+    back = pl.read_parquet(pq)
+    _check_grid_and_columns(back)
+    assert_frame_equal(back, df)
+    # 438 of 720 bins: HIA has gaps (618 bins with moments) and C1 is in a turbulent region
+    # (~(7, 7, -9) R_E, B std 6-17 nT), where Hampel flags ~13 % of B and V samples
+    assert prov["n_rows"] == df.height > 400
+    b_id = load_spacecraft("C1").groups["B"].products[0].id
+    assert prov["products"][b_id]["last_update"] == "2024-05-06T07:08:09"
+    assert prov["products"]["ssc/cluster1"]["checksum"]
+
+
+def _raw(recorded_fetch: RecordedFetcher, pid: str) -> tuple[np.ndarray, np.ndarray]:
+    v = recorded_fetch(pid, C1_T0, C1_T1)
+    assert v is not None
+    return np.asarray(v.time).astype("datetime64[ns]"), np.asarray(v.values, dtype=float)
+
+
+def _bin_rows(df: pl.DataFrame, time: np.ndarray, n_col: str, flag_col: str):
+    """(row index, raw sample mask) of bins whose raw count equals the used count, none flagged."""
+    centres = df["time"].dt.replace_time_zone(None).to_numpy().astype("datetime64[ns]")
+    half = np.timedelta64(2500, "ms")
+    for i, c in enumerate(centres):
+        mask = (time >= c - half) & (time < c + half)
+        if df[flag_col][i] == 0 and mask.sum() == df[n_col][i]:
+            yield i, mask
+
+
+def test_c1_rotated_to_gsm(c1_month, recorded_fetch):
+    df, _ = c1_month
+    b_id = load_spacecraft("C1").groups["B"].products[0].id
+    time, raw = _raw(recorded_fetch, b_id)
+    checked = 0
+    changed = 0
+    for i, mask in _bin_rows(df, time, "n_B", "flag_B"):
+        gse = raw[mask].mean(axis=0)
+        assert df["Bx"][i] == pytest.approx(gse[0], rel=1e-9, abs=1e-9)
+        perp = np.hypot(df["By"][i], df["Bz"][i])
+        assert perp == pytest.approx(np.hypot(gse[1], gse[2]), rel=1e-9)
+        changed += abs(df["By"][i] - gse[1]) > 1e-3
+        checked += 1
+    assert checked > 300
+    assert changed == checked
+
+
+def test_tp_exact_from_raw(c1_month, recorded_fetch):
+    df, _ = c1_month
+    t_ids = [p.id for p in load_spacecraft("C1").groups["T"].products]
+    t_par, par = _raw(recorded_fetch, t_ids[0])
+    t_perp, perp = _raw(recorded_fetch, t_ids[1])
+    assert (t_par == t_perp).all()
+    checked = 0
+    for i, mask in _bin_rows(df, t_par, "n_T", "flag_T"):
+        expected = (par[mask, 0].mean() + 2 * perp[mask, 0].mean()) / 3 * 1e6
+        assert df["Tp"][i] == pytest.approx(expected, rel=1e-12)
+        checked += 1
+    assert checked > 300
+
+
+# ---- rows, flags, counts ----
+
+
+def test_rows_need_all_groups(synthetic, params):
+    np_id = synthetic.ids("Np")[0]
+    f = synthetic.fetcher(gaps={np_id: [(D("2015-03-01T06:00"), D("2015-03-01T07:00"))]})
+    df, prov = build_month(synthetic.sc, params, f, D("2015-03-01"), D("2015-03-02"))
+    t = df["time"].dt.replace_time_zone(None)
+    in_gap = (t >= pl.datetime(2015, 3, 1, 6)) & (t < pl.datetime(2015, 3, 1, 7))
+    before = (t >= pl.datetime(2015, 3, 1, 5)) & (t < pl.datetime(2015, 3, 1, 6))
+    assert df.filter(in_gap).height == 0
+    assert df.filter(before).height == 720
+    assert df.height == 17280 - 720
+    assert prov["n_rows"] == df.height and prov["empty_reason"] is None
+
+
+def test_flag_counts(synthetic, params):
+    b_id = synthetic.ids("B")[0]
+    t0, t1 = D("2015-03-01"), D("2015-03-02")
+    spike, fill, dup = D("2015-03-01T03:00:00"), D("2015-03-01T04:00:00"), D("2015-03-01T05:00:00")
+    clean = synthetic.fetcher()
+    f = synthetic.fetcher(
+        spikes={b_id: [(spike, 0, 1000.0)]},
+        fills={b_id: [(fill, None)]},
+        duplicates={b_id: [dup]},
+    )
+    df, prov = build_month(synthetic.sc, params, f, t0, t1)
+    assert df["flag_B"].sum() == 1
+    row = df.filter(df["flag_B"] == 1)
+    assert row["time"].dt.replace_time_zone(None).to_numpy()[0] == spike + np.timedelta64(
+        2500, "ms"
+    )
+
+    v = f(b_id, t0, t1)
+    assert v is not None
+    raw_t = np.asarray(v.time)
+    good = ~(np.asarray(v.values) == FILL).any(axis=1)
+    native = len(np.unique(raw_t[good]))
+    assert int(df["n_B"].sum()) + int(df["flag_B"].sum()) == native == 28799
+    assert prov["groups"]["B"] == {
+        "n_raw": 28801,
+        "n_sanitized_out": 1,
+        "n_duplicates": 1,
+        "n_flagged": 1,
+        "n_unfiltered": 0,
+    }
+
+    # the spiked bin holds the spike and one clean sample 3 s later: its mean is that sample
+    w = clean(b_id, spike, spike + 5 * S)
+    assert w is not None
+    other = np.asarray(w.values, dtype=float)[1]
+    assert row["n_B"][0] == 1
+    assert [row[c][0] for c in ("Bx", "By", "Bz")] == other.tolist()
+
+
+def test_cadence_change_visible_in_n_unfiltered(synthetic, params):
+    # 23:30-00:30 across a day seam, B samples only every 12 s (> 3 x 3 s): isolated samples
+    sc = synthetic.clip("THA", "2015-03-01", "2015-03-03")
+    b_id = synthetic.ids("B")[0]
+    start = D("2015-03-01T23:30")
+    gaps = [(start + k * 12 * S + 3 * S, start + (k + 1) * 12 * S) for k in range(300)]
+    f = synthetic.fetcher(gaps={b_id: gaps})
+    for days in (1, 31):
+        _, prov = build_month(with_fetch_days(sc, days), params, f, sc.start, sc.end)
+        b = prov["groups"]["B"]
+        assert b["n_unfiltered"] == 299  # 23:30:00 still ends the previous 3 s segment
+        assert b["n_raw"] == 2 * 28800 - 900
+
+
+def test_two_product_t_group_one_missing(synthetic, params):
+    sc = synthetic.clip("MMS1", "2017-01-01", "2017-01-02")
+    t_par, t_perp = synthetic.ids("T")
+    t0, t1, hole = D("2017-01-01T12:00"), D("2017-01-01T13:00"), D("2017-01-01T12:30")
+    f = synthetic.fetcher(fills={t_perp: [(hole, 0)]})
+    pg = process_group(f, sc.groups["T"], params, t0, t1)
+    n = 3600 * 2 // 9  # 4.5 s cadence
+    assert pg.stats.n_raw == 2 * n  # counted per product
+    assert pg.stats.n_sanitized_out == 1  # only T_perp lost the row
+    assert pg.acc.n_valid.sum() == n - 1  # the joined T sample is gone
+    ref = process_group(synthetic.fetcher(), sc.groups["T"], params, t0, t1)
+    k = int((hole - t0) / (5 * S))
+    assert pg.acc.n_valid[k] == ref.acc.n_valid[k] - 1
+    assert set(pg.products) == {t_par, t_perp}
+    assert pg.products[t_par].checksum == ref.products[t_par].checksum
+    assert pg.products[t_perp].checksum != ref.products[t_perp].checksum
+
+
+def test_csa_last_update_recorded(synthetic, params):
+    sc = synthetic.clip("C1", "2005-01-01", "2005-01-02")
+    pg = process_group(
+        synthetic.fetcher(), sc.groups["Np"], params, D("2005-01-01"), D("2005-01-01T01:00")
+    )
+    (info,) = pg.products.values()
+    assert info.last_update == "2024-05-06T07:08:09"
+    assert info.median_dt_s == 4.0
+    assert info.first == "2005-01-01T00:00:00.000000000"
+    assert info.last == "2005-01-01T00:59:56.000000000"
+
+
+# ---- seams and checksums ----
+
+
+def _seam_fetcher(synthetic: Synth) -> SyntheticFetcher:
+    (b,), (n,), (v,), (t,) = (synthetic.ids(g) for g in ("B", "Np", "V", "T"))
+    day_seam, month_seam = D("2015-02-28"), D("2015-03-01")
+    return synthetic.fetcher(
+        gaps={
+            "*": [(month_seam - 9 * S, month_seam)],
+            n: [(day_seam + 3 * S, day_seam + 15 * S)],
+        },
+        spikes={
+            b: [(day_seam, 1, 500.0)],
+            v: [(month_seam, 0, -800.0)],
+            n: [(day_seam - 3 * S, 0, 1e3)],
+        },
+        fills={b: [(day_seam + 3 * S, None)], t: [(month_seam + 6 * S, 2)]},
+        duplicates={v: [day_seam]},
+    )
+
+
+def test_two_month_seams_identical(synthetic, params):
+    sc = synthetic.clip("THA", "2015-02-27", "2015-03-03")
+    f = _seam_fetcher(synthetic)
+    months = month_spans(sc, 2015)
+    assert [m for m, _, _ in months] == ["2015-02", "2015-03"]
+    built: dict[int, list[tuple[pl.DataFrame, dict[str, Any]]]] = {}
+    for days in (1, 31):
+        built[days] = [
+            build_month(with_fetch_days(sc, days), params, f, a, b) for _, a, b in months
+        ]
+    for (df1, p1), (df31, p31) in zip(built[1], built[31], strict=True):
+        assert_frame_equal(df1, df31, check_exact=True)
+        assert {k: v["checksum"] for k, v in p1["products"].items()} == {
+            k: v["checksum"] for k, v in p31["products"].items()
+        }
+        assert p1["groups"] == p31["groups"]
+    assert sum(p["groups"]["B"]["n_flagged"] for _, p in built[1]) >= 1
+    # the month seam is invisible too: one build over the whole span gives the same rows
+    whole, _ = build_month(with_fetch_days(sc, 1), params, f, sc.start, sc.end)
+    assert_frame_equal(pl.concat([df for df, _ in built[1]]), whole, check_exact=True)
+
+
+def _checksums(prov: dict[str, Any]) -> dict[str, str]:
+    return {k: v["checksum"] for k, v in prov["products"].items()}
+
+
+def test_change_on_first_day_changes_month_checksum(synthetic, params):
+    sc = synthetic.clip("THA", "2015-03-01", "2015-03-03", fetch_days=1)
+    n_id = synthetic.ids("Np")[0]
+    _, ref = build_month(sc, params, synthetic.fetcher(), sc.start, sc.end)
+    changed = synthetic.fetcher(spikes={n_id: [(D("2015-03-01T00:00:30"), 0, 21.0)]})
+    _, new = build_month(sc, params, changed, sc.start, sc.end)
+    a, b = _checksums(ref), _checksums(new)
+    assert a[n_id] != b[n_id]
+    assert {k: v for k, v in a.items() if k != n_id} == {k: v for k, v in b.items() if k != n_id}
+
+
+def test_checksum_sees_raw_fill_change(synthetic, params):
+    b_id = synthetic.ids("B")[0]
+    t = D("2015-03-01T10:00:00")
+    df_a, a = build_month(
+        synthetic.sc, params, synthetic.fetcher(fills={b_id: [(t, 0)]}), *_span(synthetic)
+    )
+    df_b, b = build_month(
+        synthetic.sc, params, synthetic.fetcher(fills={b_id: [(t, 1)]}), *_span(synthetic)
+    )
+    assert_frame_equal(df_a, df_b, check_exact=True)  # sanitized data are equal
+    assert a["groups"] == b["groups"]
+    assert _checksums(a)[b_id] != _checksums(b)[b_id]
+
+
+def _span(synthetic: Synth) -> tuple[np.datetime64, np.datetime64]:
+    return synthetic.sc.start, synthetic.sc.end
+
+
+# ---- run_spacecraft: empty, skip, rebuild, errors ----
+
+
+def _all_ids(sc: SpacecraftConfig) -> frozenset[str]:
+    return frozenset([p.id for g in sc.groups.values() for p in g.products] + [sc.position])
+
+
+def test_months_clipped():
+    c1 = load_spacecraft("C1")
+    assert month_spans(c1, 2001)[0][1:] == (D("2001-01-11"), D("2001-02-01"))
+    last = month_spans(c1, 2020)
+    assert [m for m, _, _ in last] == [f"2020-{m:02d}" for m in range(1, 7)]
+    assert last[-1][2] == D("2020-06-18")
+    assert month_spans(c1, 2021) == []
+
+
+def test_empty_month(synthetic, tmp_path, params):
+    pq, js = _paths(params)
+    pq.parent.mkdir(parents=True)
+    pl.DataFrame({"x": [1.0]}).write_parquet(pq)  # an old build
+    f = synthetic.fetcher(missing=_all_ids(synthetic.sc))
+    (res,) = run_spacecraft("THA", 2015, fetch=f, params=params)
+    assert res == MonthResult("2015-03", "empty", 0, {"B": 0, "Np": 0, "V": 0, "T": 0}, None)
+    assert not pq.exists() and js.exists()
+    prov = json.loads(js.read_text())
+    assert prov["n_rows"] == 0 and prov["error"] is None
+    reasons = " | ".join(prov["empty_reason"])
+    for g in ("B", "Np", "V", "T"):
+        assert f"group {g}: no data returned" in reasons
+    assert "position ssc/themisa: no data returned" in reasons
+
+
+def test_empty_reason_names_the_group(synthetic, params):
+    v_id = synthetic.ids("V")[0]
+    _, prov = build_month(
+        synthetic.sc, params, synthetic.fetcher(empty=frozenset([v_id])), *_span(synthetic)
+    )
+    assert prov["n_rows"] == 0
+    assert prov["empty_reason"] == [f"group V: no data returned for {v_id}"]
+
+
+def test_rerun_skips(tmp_path, synthetic, params):
+    synthetic.clip("THA", "2015-02-28", "2015-03-02")
+    f = synthetic.fetcher()
+    first = run_spacecraft("THA", 2015, fetch=f, params=params)
+    assert [r.status for r in first] == ["built", "built"]
+    files = [p for m in ("2015-02", "2015-03") for p in _paths(params, m)]
+    before = _mtimes(*files)
+    second = run_spacecraft("THA", 2015, fetch=f, params=params)
+    assert [r.status for r in second] == ["skipped", "skipped"]
+    assert [r.n_rows for r in second] == [r.n_rows for r in first]
+    assert [r.flags for r in second] == [r.flags for r in first]
+    assert _mtimes(*files) == before
+    forced = run_spacecraft("THA", 2015, fetch=f, params=params, force=True)
+    assert [r.status for r in forced] == ["built", "built"]
+
+
+@pytest.mark.parametrize(
+    "change", ["value", "product_id", "param", "data_version", "spacepy_version"]
+)
+def test_change_rebuilds(change, tmp_path, synthetic, params):
+    f = synthetic.fetcher()
+    assert run_spacecraft("THA", 2015, fetch=f, params=params)[0].status == "built"
+    pq, js = _paths(params)
+    if change == "value":
+        f = synthetic.fetcher(offsets={synthetic.ids("Np")[0]: 0.5})
+    elif change == "product_id":
+        _edit_json(
+            js, lambda p: p["config"]["groups"]["B"]["products"][0].update(id="cda/OLD/tha_fgs")
+        )
+    elif change == "param":
+        params = dataclasses.replace(params, hampel_k=3.5)
+    elif change == "data_version":
+        _edit_json(js, lambda p: p.update(data_version=DATA_VERSION - 1))
+    elif change == "spacepy_version":
+        _edit_json(js, lambda p: p["versions"]["gating"].update(spacepy="0.6.0"))
+    (res,) = run_spacecraft("THA", 2015, fetch=f, params=params)
+    assert res.status == "built"
+    assert run_spacecraft("THA", 2015, fetch=f, params=params)[0].status == "skipped"
+
+
+def test_non_gating_version_change_skips(tmp_path, synthetic, params):
+    f = synthetic.fetcher()
+    run_spacecraft("THA", 2015, fetch=f, params=params)
+    _, js = _paths(params)
+    _edit_json(js, lambda p: p["versions"]["recorded"].update(polars="0.1.0"))
+    _edit_json(js, lambda p: p["versions"]["recorded"].update({"mango-pipeline": "0.0.1"}))
+    _edit_json(js, lambda p: p.update(written_at="2000-01-01T00:00:00Z"))
+    assert run_spacecraft("THA", 2015, fetch=f, params=params)[0].status == "skipped"
+
+
+def _break(case: str, pq: Path, js: Path) -> None:
+    if case == "json_only":
+        pq.unlink()
+    elif case == "parquet_only":
+        js.unlink()
+    elif case == "corrupt_json":
+        js.write_text('{"n_rows": ')
+    elif case == "truncated_parquet":
+        data = pq.read_bytes()
+        pq.write_bytes(data[: len(data) // 2])
+    elif case == "tmp_parquet":  # crash before the Parquet rename
+        pq.rename(pq.with_name(pq.name + ".tmp"))
+    elif case == "tmp_json":  # crash before the JSON rename
+        js.rename(js.with_name(js.name + ".tmp"))
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["json_only", "parquet_only", "corrupt_json", "truncated_parquet", "tmp_parquet", "tmp_json"],
+)
+def test_partial_files_rebuild(case, tmp_path, synthetic, params):
+    f = synthetic.fetcher()
+    run_spacecraft("THA", 2015, fetch=f, params=params)
+    pq, js = _paths(params)
+    _break(case, pq, js)
+    assert run_spacecraft("THA", 2015, fetch=f, params=params)[0].status == "built"
+    assert pq.exists() and js.exists()
+    assert not list(pq.parent.glob("*.tmp"))
+    assert run_spacecraft("THA", 2015, fetch=f, params=params)[0].status == "skipped"
+
+
+def test_empty_json_with_stale_parquet(tmp_path, synthetic, params):
+    f = synthetic.fetcher(missing=_all_ids(synthetic.sc))
+    assert run_spacecraft("THA", 2015, fetch=f, params=params)[0].status == "empty"
+    pq, _ = _paths(params)
+    pl.DataFrame({"x": [1.0]}).write_parquet(pq)
+    assert run_spacecraft("THA", 2015, fetch=f, params=params)[0].status == "empty"
+    assert not pq.exists()
+
+
+def test_error_month_is_retried(synthetic, params):
+    b_id = synthetic.ids("B")[0]
+    f = synthetic.fetcher(unit_override={b_id: "gauss"})
+    pq, js = _paths(params)
+    for _ in range(2):
+        (res,) = run_spacecraft("THA", 2015, fetch=f, params=params)
+        assert res.status == "error"
+        assert res.error is not None and "unit" in res.error
+        prov = json.loads(js.read_text())
+        assert prov["error"] == res.error
+        assert not pq.exists()
+
+
+def _three_months(synthetic: Synth) -> FailingFetcher:
+    """Feb (1 day), March (fails at once), April (1 day)."""
+    synthetic.clip("THA", "2015-02-28", "2015-04-02")
+    return FailingFetcher(synthetic.fetcher(), D("2015-02-28T12:00"), D("2015-03-31T12:00"))
+
+
+def test_error_month_does_not_abort(synthetic, params):
+    f = _three_months(synthetic)
+    res = run_spacecraft("THA", 2015, fetch=f, params=params)
+    assert [(r.month, r.status) for r in res] == [
+        ("2015-02", "built"),
+        ("2015-03", "error"),
+        ("2015-04", "built"),
+    ]
+    assert res[1].error is not None and "archive unreachable" in res[1].error
+    _, js = _paths(params, "2015-03")
+    assert "archive unreachable" in json.loads(js.read_text())["error"]
+
+
+def test_parallel_months_match_serial(tmp_path, synthetic, params):
+    f = _three_months(synthetic)
+    serial = run_spacecraft("THA", 2015, fetch=f, params=params)
+    par_params = dataclasses.replace(params, output_root=tmp_path / "par", processes=2)
+    parallel = run_spacecraft("THA", 2015, fetch=f, params=par_params)
+    assert [(r.month, r.status, r.n_rows, r.flags) for r in parallel] == [
+        (r.month, r.status, r.n_rows, r.flags) for r in serial
+    ]
+    for m in ("2015-02", "2015-04"):
+        assert_frame_equal(
+            pl.read_parquet(_paths(par_params, m)[0]), pl.read_parquet(_paths(params, m)[0])
+        )
+
+
+def test_output_root_not_in_currency(tmp_path, synthetic, params):
+    f = synthetic.fetcher()
+    run_spacecraft("THA", 2015, fetch=f, params=params)
+    other = tmp_path.parent / (tmp_path.name + "-moved")
+    shutil.copytree(tmp_path / "spacecraft", other / "spacecraft")
+    moved = dataclasses.replace(params, output_root=other)
+    assert run_spacecraft("THA", 2015, fetch=f, params=moved)[0].status == "skipped"
+    shutil.rmtree(other)
+
+
+def test_processes_not_in_currency(synthetic, params):
+    synthetic.clip("THA", "2015-02-28", "2015-03-02")
+    f = synthetic.fetcher()
+    run_spacecraft("THA", 2015, fetch=f, params=params)
+    res = run_spacecraft("THA", 2015, fetch=f, params=dataclasses.replace(params, processes=2))
+    assert [r.status for r in res] == ["skipped", "skipped"]
