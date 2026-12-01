@@ -6,7 +6,7 @@
 
 ``--only`` takes names (tha, mms1, c1, omni, ssc) or provider groups (csa = c1, cda = tha,mms1,omni).
 manifest.json is merged, not overwritten, so a partial run keeps the other fixtures.
-HTTP_PROXY must be unset (speasy disables CSA otherwise). This module may import speasy.
+HTTP_PROXY must not be in the environment at all, even empty (speasy disables CSA otherwise; speasy_fetch refuses). This module may import speasy.
 """
 
 import argparse

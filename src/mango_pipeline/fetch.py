@@ -31,9 +31,11 @@ def _iso(t: np.datetime64) -> str:
 
 def speasy_fetch(product: str, t0: np.datetime64, t1: np.datetime64) -> SpeasyVariable | None:
     """Fetch ``product`` over ``[t0, t1)`` through speasy; SSC positions come back in GSM (km)."""
-    if product.startswith("csa/") and os.environ.get("HTTP_PROXY"):
+    if (
+        product.startswith("csa/") and "HTTP_PROXY" in os.environ
+    ):  # even empty: speasy tests `is not None`
         raise RuntimeError(
-            "HTTP_PROXY is set: speasy silently disables the CSA provider "
+            "HTTP_PROXY is set (even empty): speasy silently disables the CSA provider "
             "(speasy/data_providers/csa/__init__.py:157). Unset HTTP_PROXY and retry."
         )
     kwargs: dict[str, Any] = {}
@@ -117,8 +119,15 @@ def _check_unit(v: SpeasyVariable, product: ProductConfig) -> None:
 
 
 def _feed(hasher: "hashlib._Hash", time: np.ndarray, values: np.ndarray) -> None:
-    hasher.update(np.ascontiguousarray(time.astype(_NS)).tobytes())
-    hasher.update(np.ascontiguousarray(values.astype("<f8")).tobytes())
+    """Feed rows (int64 ns time, float64 values) in time order, row by row.
+
+    Row-wise bytes make the digest independent of how a month is split into sub-chunks.
+    """
+    order = np.argsort(time, kind="stable")
+    rows = np.empty(len(order), dtype=np.dtype([("t", "<i8"), ("v", "<f8", (values.shape[1],))]))
+    rows["t"] = time[order].astype(_NS).astype("int64")
+    rows["v"] = values[order]
+    hasher.update(rows.tobytes())
 
 
 def _dedupe(time: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -191,8 +200,9 @@ def load_group(
 ) -> tuple[Native, GroupStats, dict[str, ProductInfo]]:
     """Load ``group`` over ``[t0, t1)``: the full cleaned series, counts restricted to ``trim``.
 
-    Raw bytes inside ``trim`` are fed to ``hashers[product.id]`` as little-endian int64 ns times
-    and float64 values (the caller creates the hashers and feeds the (id, t0, t1) header).
+    Raw rows inside ``trim`` are fed to ``hashers[product.id]`` in time order as little-endian
+    (int64 ns time, float64 values) records; values are cast to "<f8", so the header the caller
+    feeds (id, t0, t1, dtype.str, ncomp) must use dtype.str "<f8". The caller creates the hashers.
     """
     stats = GroupStats()
     infos: dict[str, ProductInfo] = {}

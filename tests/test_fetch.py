@@ -75,7 +75,11 @@ def test_http_proxy_with_csa_raises(monkeypatch):
     with pytest.raises(RuntimeError, match="HTTP_PROXY"):
         speasy_fetch("csa/C1_CP_FGM_SPIN/B_vec_xyz_gse__C1_CP_FGM_SPIN", T0, T1)
     assert speasy_fetch("cda/OMNI_HRO2_1MIN/BX_GSE", T0, T1) is None  # only CSA is affected
-    monkeypatch.setenv("HTTP_PROXY", "")  # empty counts as unset
+    monkeypatch.setenv("HTTP_PROXY", "")  # speasy disables CSA even when it is empty
+    with pytest.raises(RuntimeError, match="HTTP_PROXY"):
+        speasy_fetch("csa/C1_CP_FGM_SPIN/B_vec_xyz_gse__C1_CP_FGM_SPIN", T0, T1)
+    assert speasy_fetch("cda/OMNI_HRO2_1MIN/BX_GSE", T0, T1) is None
+    monkeypatch.delenv("HTTP_PROXY")
     assert speasy_fetch("csa/C1_CP_FGM_SPIN/B_vec_xyz_gse__C1_CP_FGM_SPIN", T0, T1) is None
 
 
@@ -191,6 +195,19 @@ def test_checksum_stable_and_sensitive():
     assert h[bid].hexdigest() == base
 
 
+def test_checksum_independent_of_chunk_split():
+    tm = T0 + 300 * S  # a sample sits exactly here; a duplicate pair just before it
+    dup = tm - np.timedelta64(125, "ms")
+    f = SyntheticFetcher(MMS, duplicates={MMS_B: [dup]})
+    group = MMS.groups["B"]
+    one = _hashers(group)
+    load_group(f, group, T0, T1, trim=(T0, T1), hashers=one)
+    two = _hashers(group)
+    load_group(f, group, T0, tm, trim=(T0, tm), hashers=two)
+    load_group(f, group, tm, T1, trim=(tm, T1), hashers=two)
+    assert one[MMS_B].hexdigest() == two[MMS_B].hexdigest()
+
+
 def test_trim_restricts_counts_but_not_series():
     f = SyntheticFetcher(MMS)
     a, b = T0 + 60 * S, T0 + 120 * S
@@ -228,7 +245,11 @@ def _network_cases():
         sc = load_spacecraft(name)
         for g in sc.groups.values():
             for p in g.products:
-                xfail = pytest.mark.xfail(reason="speasy#413") if "D1_CP_HIA" in p.id else ()
+                xfail = (
+                    pytest.mark.xfail(strict=True, reason="speasy#413")
+                    if "D1_CP_HIA" in p.id
+                    else ()
+                )
                 cases.append(pytest.param(p.id, sc.start, sc.end, marks=xfail, id=p.id))
         cases.append(pytest.param(sc.position, sc.start, sc.end, id=sc.position))
     omni = load_omni()
@@ -248,3 +269,14 @@ def test_every_configured_product_exists(product, start, end):
     first = np.datetime64(str(index.start_date).removesuffix("Z"), "ns")
     last = np.datetime64(str(index.stop_date).removesuffix("Z"), "ns")
     assert first < end and last > start, f"{product}: archive range {first}..{last}"
+    if (
+        "D1_CP_HIA" in product
+    ):  # speasy#413: the CDF_ISTP archive comes back empty for Double Star HIA
+        v = spz.get_data(
+            product.removeprefix("csa/"),
+            "2005-03-01T00:00",
+            "2005-03-01T01:00",
+            disable_cache=True,
+            disable_proxy=True,
+        )
+        assert v is not None and len(v) > 0, f"{product}: no data (speasy#413)"
