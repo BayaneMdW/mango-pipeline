@@ -1,0 +1,163 @@
+# Stages 1+2 design: spacecraft data → 5 s
+
+Status: validated, 2026-10-22. Implementation plan: `docs/specs/2026-10-22-stage1-2-plan.md`. Source: design session with Nicolas Aunai, 2026-10-22.
+Sections marked **Decided** were agreed with Nicolas. **Proposal** and **To confirm** are not.
+
+## 1. Scope
+
+- **In:** stages 1+2 for THA, THB, THC, THD, THE, C1, C3, MMS1, DS1: fetch instrument data and
+  positions through speasy, clean at native resolution, average to 5 s, write Parquet.
+- **Also in:** OMNI L1, 1-min (§8).
+- **Out:** region selection,
+  pairing, normalisation, ARTEMIS cut of THB/THC, Cluster CIS modes, Zenodo.
+- **Not a goal:** bit-for-bit reproduction of v1 (B. Michotte de Welle's notebooks on `kaa`,
+  `/home/michotte/These/Datasets/*/`). v1 quirks are fixed, not reproduced; changes go in issue #1.
+- The package is standalone (no dependency on `space-mango`) and machine-agnostic (one env var or
+  config entry for the output root). `kaa` is the full-build machine; development is on pharemer.
+
+## 2. Spacecraft, spans, products (Decided, ids checked)
+
+All through speasy 1.9.1 with `SPEASY_CORE_DISABLED_PROVIDERS=amda`. Ids, units and fill values
+were checked against the speasy inventory and by real calls on 2026-10-22.
+
+Span: from the v1 start to the **release end** (config; first release 2026-06-30) or the end of the
+products, whichever comes first.
+
+| sc | v1 start | end | B | moments (Np, V, T) | position |
+|---|---|---|---|---|---|
+| THA–THE | **2007-09-01** (as B. Michotte de Welle's Nov 2024 rebuild; problem with the first months recalled, cause undocumented) | release end; THE B ends 2026-02-23 | `cda/TH?_L2_FGM/th?_fgs_gsm` (GSM, non-Q, Q2) | `cda/TH?_L2_MOM/th?_peim_density`, `…_peim_velocity_gsm` (GSM), `…_peim_t3_mag` (eV, 3 diagonal terms in field-aligned coordinates; their mean is the trace/3) | `ssc/themisa..e` |
+| MMS1 | 2015-09-01 | release end | `cda/MMS1_FGM_SRVY_L2/mms1_fgm_b_gsm_srvy_l2` (GSM; 4 columns, `Bt` dropped) | `cda/MMS1_FPI_FAST_L2_DIS-MOMS/mms1_dis_numberdensity_fast`, `…_bulkv_gse_fast` (GSE), `…_temppara_fast`, `…_tempperp_fast` (eV) | `ssc/mms1` |
+| C1 | 2001-01-11 | HIA ends 2020-06-17 | `C1_CP_FGM_SPIN/B_vec_xyz_gse__C1_CP_FGM_SPIN` (GSE), on both CDA and CSA — see Q3 | `csa/C1_CP_CIS-HIA_ONBOARD_MOMENTS/{density,velocity_gse,temp_par,temp_perp}__C1_CP_CIS-HIA_ONBOARD_MOMENTS` (cm⁻³, km/s GSE, **MK**) | `ssc/cluster1` |
+| C3 | 2001-01-11 | HIA ends 2009-11-12 | as C1 | as C1 with `C3_` | `ssc/cluster3` |
+| DS1 | 2004-02-04 | HIA ends 2007-10-15 | `csa/D1_CP_FGM_SPIN/B_vec_xyz_gse__D1_CP_FGM_SPIN` (GSE) | `csa/D1_CP_HIA_ONBOARD_MOMENTS/{density,velocity_gse,temp_par,temp_perp}__D1_CP_HIA_ONBOARD_MOMENTS` (MK) — **not retrievable, see Q1** | `ssc/doublestar1` |
+
+v1 sources for reference: THEMIS from CDAWeb (`fgs_gsmQ`, `peim_*`), positions `TH?_OR_SSC/XYZ_GSM`;
+Cluster, DS and MMS moments/B from AMDA; MMS positions from SSC. The Nov 2024 rebuild
+(`kaa:/DATA/michotte/Datasets/Missions/THEMIS/`) used non-Q `fgs_gsm` and `peim_*`, from 2007-09-01.
+
+## 3. Native-resolution cleaning (Decided)
+
+Per product, before any averaging:
+
+1. Select the quantity's columns (names checked), then
+   `sanitized(drop_fill_values=True, drop_nan_and_inf=True, drop_out_of_range_values=False)`: a
+   sample with any bad component is dropped. Duplicate timestamps: first kept, counted. Units are
+   checked against the archive's verbatim unit string. No physical thresholds, no quality flags (issue #1).
+   CSA VALIDMIN/VALIDMAX are never used.
+2. **Hampel filter** on each component: window 5 samples (2 each side), outlier if
+   `|x − median| > k · 1.4826 · max(MAD, floor)` with k = 3. Outliers become NaN, never the median.
+   A flagged component drops the whole sample of its quantity group (B, V, Np, T).
+   The window never spans a data gap: each continuous segment is filtered alone, the window clipped
+   to it (gap = dt > 3 × cadence, Q5): edge samples use a one-sided window of ≥ 3 samples, so a step
+   right after a gap is kept and only a sample differing from its in-segment neighbours is flagged;
+   segments of < 3 samples are not filtered and are counted.
+   Chunks are fetched with a 600 s overlap (OMNI 3600 s) so the result does not depend on chunk
+   boundaries. Flagged samples are counted.
+3. Quantity groups: **B** (3), **Np** (1), **V** (3), **T** (T∥, T⊥; THEMIS: 3 field-aligned
+   diagonal terms).
+4. The filter runs across a sampling-rate change inside a segment (e.g. MMS FGM 8 → 16 Hz: dt only
+   shrinks, no break); the observed median dt per product is recorded in provenance.
+
+## 4. 5 s means and derived quantities (Decided)
+
+- Fixed UTC grid of 5 s bins `[t, t + 5 s)`, `t` a multiple of 5 s since the epoch; each bin is
+  **labelled at its centre** `t + 2.5 s`. Mean of the valid native samples of each group.
+- Per bin and group: number of native samples used (`n_B`, `n_Np`, `n_V`, `n_T`) and number of
+  Hampel-flagged samples (`flag_B`, …).
+- A bin is **dropped if any core group is empty** or if it has no position.
+- **Tp** = (T∥ + 2 T⊥)/3 (THEMIS: mean of the 3 field-aligned diagonal terms), in K from the declared units:
+  eV × 1.160451812e4 (THEMIS, MMS), MK × 1e6 (CSA). v1 multiplied CSA-origin values by 1.16e4
+  because AMDA served them in eV; the new factor follows the CSA units.
+- **Frames:** GSM from the archive when available (THEMIS B and V, MMS B). Otherwise GSE→GSM with
+  spacepy as v1 did (`Coords(v, 'GSE', 'car')`, `.ticks = Ticktock(times, 'ISO')`,
+  `.convert('GSM', 'car')`), applied to the 5 s means as in v1 (MMS V, Cluster/DS B and V).
+
+## 5. Positions (Decided)
+
+- SSCWeb GSM in km (~1 min), **PCHIP** onto the bin centres, no extrapolation, no interpolation
+  across SSC gaps > 5 min.
+- km → R_E with **R_E = 6378.16 km** (Q4). X, Y, Z in R_E;
+  R = √(X²+Y²+Z²), θ = arccos(clip(X/R, −1, 1)), φ = arctan2(Y, Z) (NaN if R = 0), in radians, as v1's
+  `space.coordinates.cartesian_to_spherical` (θ from +X, φ around X).
+
+## 6. Output and provenance (Decided)
+
+- No raw store: speasy and its cache are the raw layer. Fetch per month (≤ 1 month), process, write
+  Parquet partitioned by (spacecraft, year): `<root>/spacecraft/sc=THA/year=2015/2015-03.parquet`.
+- Columns: `time` (bin centre, UTC), `Bx By Bz Np Vx Vy Vz Tp X Y Z R theta phi`, `n_*`, `flag_*`.
+- One provenance JSON per chunk: a `DATA_VERSION` bumped on behaviour changes, package and library
+  versions (speasy, numpy, scipy, spacepy gate the rebuild; package and polars are recorded only), the effective product config, pipeline
+  parameters, CSA `product_last_update`, per-group counts (raw, sanitized out, duplicates, Hampel
+  flagged, unfiltered) and **our checksum of the fetched values** (detects upstream changes on
+  re-runs, once speasy's cache revalidates). CDA FILE CDF versions are deferred. A chunk is rebuilt
+  unless its output exists with matching provenance. Writes are atomic; a failing month is recorded
+  and the run continues.
+
+## 7. Foundations (validated by Nicolas, 2026-10-22)
+
+- Python ≥ 3.11, `uv` project, `src/mango_pipeline/`, polars + pyarrow, numpy/scipy,
+  speasy ≥ 1.9.1, < 1.10, spacepy ≥ 0.7, < 0.8 (exact versions in `uv.lock`; an upgrade is a
+  `DATA_VERSION` bump). pytest, ruff, basedpyright, same settings as `../mango`.
+  License GPL-3.0-or-later (PR #2).
+- `science/`: pure functions, no I/O (hampel, binning, temperature, frames, interpolation).
+  `stages/spacecraft.py`: fetch → science → write. `config/`: `pipeline.toml` (all numeric
+  parameters), `products.toml` (spacecraft and OMNI → product ids, verbatim units, column names,
+  frame, cadence), both in `src/mango_pipeline/data/`. `science/` also holds `positions.py` and `omni.py`;
+  `stages/omni.py` runs OMNI.
+- No content-hash store or runner: provenance check per chunk only.
+- Large products are fetched in sub-chunks (`fetch_days` per product, e.g. 1 day for MMS FGM) with an
+  overlap margin; each sub-chunk is cleaned and binned before the next, so memory stays bounded.
+- Samples in segments too short for the Hampel window are counted (`n_unfiltered`) in provenance,
+  so a cadence change that defeats the filter is visible.
+- CLI with cyclopts (as `../mango`): `mango-pipeline spacecraft --sc THA --year 2015`.
+- Tests: synthetic unit tests (Hampel: clean step, 2-point transition, 1/2/3-sample excursions,
+  quantized data, gaps, chunk overlap; binning and centre labels; PCHIP gap rule; Tp units; frames);
+  a small recorded fixture per mission in the repo so tests run offline; network tests marked and
+  skipped by default.
+
+## Questions raised with Nicolas (all answered 2026-10-22)
+
+- **Q1 — DS1 moments are not retrievable through speasy.** `D1_CP_HIA_ONBOARD_MOMENTS` returns
+  `None` for every week tried (2004–2007). Cause: speasy asks CSA for `CDF_ISTP`, and CSA returns an
+  empty archive for this dataset; the same request in `CDF` or `CEF` returns the data (checked with
+  curl, 2005-03-01). D1 FGM works. **Answer: fix upstream in speasy** (https://github.com/SciQLop/speasy/issues/413). DS1 is configured as
+  above and produces data once speasy can fetch it.
+- **Q2 — THEMIS B.** v1 (2022) used `th?_fgs_gsmQ` (CDAWeb `FUNCT: apply_fgm_qflag`), the Nov 2024
+  rebuild non-Q `th?_fgs_gsm`. **Decided: `th?_fgs_gsm`; no quality flags and no Q variants for any
+  mission** (per-mission flag study done and dropped; recorded in issue #1).
+- **Q3 — Cluster FGM: CDA or CSA.** Same product on both. Proposal: CSA (source archive, one
+  provider and one provenance mechanism for all Cluster data). **Accepted.**
+- **Q4 — R_E.** v1 used astropy `R_earth` = 6378.1 km for MMS; THEMIS positions came in R_E from
+  `TH?_OR_SSC`, whose ratio to SSCWeb km is 6378.16 km (checked). Cluster/DS came from AMDA
+  (UNVERIFIED). **Accepted: 6378.16 km.**
+- **Q5 — Parameters:** Hampel MAD floor per quantity ("resolution"; proposal B 0.1 nT,
+  Np 0.01 cm⁻³, V 1 km/s, T 1e4 K) and the gap threshold per product for the Hampel segments
+  (proposal: 3 × the product's nominal cadence). **Accepted.**
+
+## 8. OMNI L1 (Decided, validated by Nicolas 2026-10-22)
+
+Separate stage, 1-min, from **`cda/OMNI_HRO2_1MIN`** (not HRO as in v1; agreed with B. Michotte de
+Welle). Variables (ids, units and fills checked in the inventory): `BX_GSE` (nT, fill 9999.99),
+`BY_GSM`, `BZ_GSM`, `proton_density` (n/cc, 999.99), `Vx Vy Vz` (km/s GSE, 99999.9), `T` (K, 9999999),
+`Pressure` (nPa, 99.99), `Beta` (999.99), `Mach_num` (999.9), `BSN_x` (Re, 9999.99).
+Span: 2000-01-01 (v1 start) to the release end; HRO2 covers 1995-01-01 to 2026-07-08.
+
+| | v1 | new |
+|---|---|---|
+| product | `OMNI_HRO_1MIN` | `OMNI_HRO2_1MIN`, same 12 variables |
+| fills | `df[df >= df.max() - 10] = NaN` | `sanitized()` per variable |
+| Hampel | none | same as spacecraft (window 5, k = 3, MAD floor, outliers → NaN, flags counted); gap = dt > 3 min. B and V: the 3 variables are inner-joined on time after sanitize, Hampel runs on the joined rows, a flagged component flags the whole vector minute (counted once per group) |
+| gaps | `interpolate('nearest', limit=5)` (pandas: fills the first 5 missing minutes of every gap, from the left) | every missing minute ≤ 5 min from a valid minute is filled from the nearest one (ties → earlier): gaps ≤ 10 min filled entirely, longer gaps 5 min at each edge (Q6); per-row `filled` flag; B and V filled as vectors. **OMNI only: spacecraft data are never gap-filled.** |
+| order | — | sanitized → Hampel → gap fill → drop a minute still missing any variable |
+| V frame | GSE→GSM spacepy | same; B taken as GSM directly (`BX_GSE` = Bx GSM) |
+| cone angle | `arctan(√(By²+Bz²)/Bx)` (±90°, discontinuous at Bx = 0) | `arctan2(√(By²+Bz²), Bx)` ∈ [0°, 180°]; clock `arctan2(By, Bz)` unchanged |
+| storage | 1 min + 5 s nearest copy | **1 min only**, `<root>/omni/year=YYYY/YYYY-MM.parquet` + provenance |
+| Dst | from AMDA | dropped |
+| BSN_x | `x_bs[x_bs.X > 30] = NaN` | no threshold (same rule as everywhere) |
+
+Output columns: `time`, `Bx By Bz Np Vx Vy Vz T Pressure Beta Mach_num BSN_x` (GSM for B, V),
+`cone clock` (degrees), `filled`. The time label is kept as OMNI gives it (UNVERIFIED whether OMNI
+stamps the start of the minute; pairing will need it).
+
+- **Q6 — decided (a)**, see table. **Q7 — decided**: OMNI-only MAD floors Pressure 0.01 nPa,
+  Beta 0.01, Mach_num 0.1, BSN_x 0.01 R_E; B, Np, V, T as spacecraft.
