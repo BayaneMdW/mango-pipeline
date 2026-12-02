@@ -1,0 +1,126 @@
+# Stage 5 design: solar wind pairing
+
+Status: validated, 2026-12-02. No implementation plan yet. Source: design session with Bayane Michotte de Welle, 2026-12-02.
+Sections marked **Decided** were agreed in that session. **Default** means proposed and not objected to.
+Every number below is a config setting; the values given are the defaults.
+
+## 1. Scope
+
+- **In:** give every magnetosheath (MSH) and magnetosphere (MSP) point selected by stage 4 the OMNI solar
+  wind that drove it, shifted in time from the bow shock nose, and store the lag used.
+- **Out:** solar wind (SW) points are **not paired for now** (Decided). v1 computed a pairing for them but
+  did not serve it.
+- **Inputs:** the OMNI 1-min stage (stage 1–2 spec §8), the spacecraft 5 s tables with positions and the
+  stage 4 `region` column.
+- **v1 reference:** `OMNI_Safrankova(...)`, identical in the four notebooks of
+  `kaa:/home/michotte/These/Datasets/Preprocessing/Region_selection/` (cell "def OMNI_Safrankova"), called
+  with `dtm=2, sampling_time='5S'` on the 5 s nearest copy of OMNI
+  (`OMNI_data_5S_2000_2021.pkl`, `OMNI_X_BS_5S_2000_2021.pkl`). Served through
+  `Articles/5_dataset/make_big_dataset_{magnetosheath,magnetosphere}.ipynb` as 11 columns
+  `Bx_imf … Ma_sw` plus `SW_pairing`. The SW pairing is commented out in assembly; the unshifted
+  `omni_current` was computed and never served.
+
+## 2. What v1 did
+
+```
+lag₁ = (BSN_x(t) − X_sc) · 6371 / (−406.2)            # first guess, sign wrong
+Vx   = |Vx| rolling 5-min centred mean, read at t − lag₁ (= t + |lag₁|)
+lag  = (BSN_x(t) − X_sc) · 6371 / Vx                   # NaN Vx → 406.2
+OMNI row at (t − lag) rounded to 5 s
+BSN_x missing → 13.45 R_E
+```
+
+Review of v1's choices (2026-12-02):
+
+| v1 choice | Verdict |
+|---|---|
+| First guess with `vx_median = −406.2` | **Bug.** lag₁ has the wrong sign, so Vx is read about 2·lag away from the right time. Small effect (dayside lag ≈ 1 min is inside the 5-min mean; tail lag ≈ 9 min gives a few % on the lag). Fixed (§3). |
+| R_E = 6371 km | Inconsistent with the rest of the pipeline (6378.16 km); 0.1 % on the lag. Changed. |
+| BSN_x read at t, not at the lagged time | A defensible choice with negligible effect. Replaced by the two-step rule (§3). |
+| BSN_x missing → 13.45 R_E, no flag | Value kept; now flagged (§5). |
+| `dtm=2` called "±2 min" | The window is (2·2+1) = 5 min, i.e. ±2.5 min. Kept, named correctly. |
+
+## 3. Method (Decided)
+
+v1's ballistic shift is kept: along X only, with the upstream |Vx|. OMNI is already propagated to the bow
+shock nose by NASA; this stage adds the hop from the nose to a target X. A finer model (tilted phase
+fronts, slowed magnetosheath flow) was considered and not adopted: the hop is 1–2 min on the dayside and
+the extra model choices are hard to validate. `lag` is stored so that users can redo the pairing.
+
+**Target X:**
+
+| Region | X_target |
+|---|---|
+| MSH | X_sc, the spacecraft X |
+| MSP, dayside (X_sc > 0) | X_mp = R_mp(θ_sc, φ_sc) · cos θ_sc: the Shue et al. (1998) magnetopause in the spacecraft's direction, with spok `mp_shue1998(theta, phi, Pd=…, Bz=…, coord_sys='spherical')[0]` as v1 stage 4 |
+| MSP, nightside (X_sc ≤ 0) | 0 |
+
+The MSP target is continuous at the terminator (cos 90° = 0). θ, φ are the stage 2 position angles
+(θ from +X, φ around X).
+
+**Two steps:**
+
+```
+step 1, inputs at t:        Vx, Pd, Bz, BSN_x at t           → X_target₁ → lag₁ = (BSN_x − X_target₁) · R_E / |Vx|
+step 2, inputs at t − lag₁: Vx, Pd, Bz, BSN_x at t − lag₁    → X_target  → lag  = (BSN_x − X_target)  · R_E / |Vx|
+paired OMNI = OMNI minute containing t − lag
+```
+
+- t is the 5 s bin centre (stage 1–2 spec §4). R_E = 6378.16 km.
+- Vx is the 5-min centred mean of OMNI |Vx| (v1's window). Pd, Bz and BSN_x are read as single minutes.
+- Pd and Bz enter only the MSP dayside target. MSH uses Vx and BSN_x only.
+- The sign follows from the geometry: a point behind the nose (X_target < BSN_x) gets earlier OMNI. A
+  negative lag (X_target > BSN_x) is kept as is.
+
+**Missing inputs** (at t in step 1, at t − lag₁ in step 2) are replaced by averages, and the point is flagged
+(§5):
+
+| Input | Fallback |
+|---|---|
+| \|Vx\| | 406.2 km/s (v1's value, fixed in config) |
+| Pd, Bz | dataset means, the same values as stage 4's Shue fallback |
+| BSN_x | 13.45 R_E (v1's value) **Default** |
+
+## 4. Reading OMNI (Decided)
+
+OMNI is read at the **minute that contains t − lag**, with no interpolation. OMNI HRO stamps the start of the
+averaged minute and gives the arrival time at the bow shock nose (stage 1–2 spec §8), so the minute
+stamped T covers [T, T + 60 s), and that minute is the nearest one by its centre. The paired values are real OMNI values,
+at most ±30 s from t − lag. Interpolation was rejected: it invents values across sharp changes (shocks,
+IMF rotations) and blurs the meaning of OMNI's `filled` flag. If that minute is absent from the OMNI stage
+output, the OMNI columns of the point stay empty.
+
+## 5. Output (Decided)
+
+No copies (as stage 4): columns are added to each spacecraft's 5 s table, filled only where `region` is MSH
+or MSP, and empty elsewhere.
+
+| Column | Content |
+|---|---|
+| `omni_Bx omni_By omni_Bz` | IMF, GSM (nT) |
+| `omni_Np` | proton density (cm⁻³) |
+| `omni_Vx omni_Vy omni_Vz` | velocity, GSM (km/s) |
+| `omni_T` | temperature (K) |
+| `omni_Pd` | flow pressure (nPa) |
+| `omni_Beta`, `omni_Ma` | plasma beta, Alfvén Mach number |
+| `omni_cone`, `omni_clock` | IMF angles (degrees), from the OMNI stage |
+| `omni_filled` | the OMNI minute was gap-filled in stage 2 |
+| `lag` | final lag (s) |
+| `pairing_fallback` | an average replaced a missing Vx, Pd, Bz or BSN_x in either step |
+
+- The 11 v1 quantities are kept under one `omni_` prefix (v1: mixed `_imf` and `_sw` suffixes).
+- v1's `SW_pairing` is not needed: an empty `omni_Np` says the same.
+- `BSN_x` and X_target are not stored: they can be recomputed, and the tables hold more than 100 M rows.
+
+## 6. First-run report (Default)
+
+Per region and spacecraft: lag distribution; fraction of points with `pairing_fallback` and with
+`omni_filled`; fraction left unpaired; dayside MSH vs MSP lags. For the diagnostic only, compare with v1's served
+`*_OMNI_safran.pkl` on a common sample (expected differences come from the target X, the step-1 fix and
+the 1-min reading).
+
+## Notes
+
+- **Dependency:** spok becomes a dependency (Shue 1998), shared with stage 4.
+- A possible later extension: pair SW points too. Comparing in-situ SW with shifted OMNI would validate the
+  shift itself.
