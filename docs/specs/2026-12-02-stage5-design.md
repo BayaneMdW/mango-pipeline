@@ -8,8 +8,10 @@ Every number below is a config setting; the values given are the defaults.
 
 - **In:** give every magnetosheath (MSH) and magnetosphere (MSP) point selected by stage 4 the OMNI solar
   wind that drove it, shifted in time from the bow shock nose, and store the lag used.
-- **Out:** solar wind (SW) points are **not paired for now** (Decided). v1 computed a pairing for them but
-  did not serve it.
+- **Every row gets a lag** (amended 2026-12-02, §7): SW and not-selected points get `lag` and
+  `pairing_fallback` too, so the per-spacecraft tables can be read across region changes and the stage 7
+  models can run on every row. Only MSH and MSP points get the paired `omni_*` columns: SW points are
+  **not paired for now** (Decided). v1 computed a pairing for SW points but did not serve it.
 - **Inputs:** the OMNI 1-min stage (stage 1–2 spec §8), the spacecraft 5 s tables with positions and the
   stage 4 `region` column.
 - **v1 reference:** `OMNI_Safrankova(...)`, identical in the four notebooks of
@@ -54,6 +56,7 @@ the extra model choices are hard to validate. `lag` is stored so that users can 
 | MSH | X_sc, the spacecraft X |
 | MSP, dayside (X_sc > 0) | X_mp = R_mp(θ_sc, φ_sc) · cos θ_sc: the Shue et al. (1998) magnetopause in the spacecraft's direction, with spok `mp_shue1998(theta, phi, Pd=…, Bz=…, coord_sys='spherical')[0]` as v1 stage 4 |
 | MSP, nightside (X_sc ≤ 0) | 0 |
+| SW, or not selected by stage 4 | by the stage 3 predicted `class` (on every row): class MSP → the MSP rule above; class MSH or SW → X_sc (§7) |
 
 The MSP target is continuous at the terminator (cos 90° = 0). θ, φ are the stage 2 position angles
 (θ from +X, φ around X).
@@ -92,8 +95,9 @@ output, the OMNI columns of the point stay empty.
 
 ## 5. Output (Decided)
 
-No copies (as stage 4): columns are added to each spacecraft's 5 s table, filled only where `region` is MSH
-or MSP, and empty elsewhere.
+No copies (as stage 4): columns are added to each spacecraft's 5 s table. The `omni_*` columns are filled
+only where `region` is MSH or MSP; `lag` and `pairing_fallback` are filled on **every row** where OMNI is
+available (§7).
 
 | Column | Content |
 |---|---|
@@ -122,5 +126,21 @@ the 1-min reading).
 ## Notes
 
 - **Dependency:** spok becomes a dependency (Shue 1998), shared with stage 4.
-- A possible later extension: pair SW points too. Comparing in-situ SW with shifted OMNI would validate the
+- A possible later extension: store the paired `omni_*` columns on SW rows too (they already get a lag). Comparing in-situ SW with shifted OMNI would validate the
   shift itself.
+
+## 7. Amendment: a lag on every row (Decided, 2026-12-02)
+
+Decided while designing stages 7–8: the distributed datasets are three region tables (MSP, MSH, SW) cut from
+per-spacecraft master tables that keep every 5 s row, and Bayane wants the master tables readable per
+spacecraft across region changes.
+
+- `lag` and `pairing_fallback` are computed for **every row** with OMNI, by the same two-step algorithm (§3).
+- The target X of a row whose stage 4 `region` is empty (rejected: probability, mode, distance, ARTEMIS) or SW
+  comes from the stage 3 predicted `class`, present on every row: class MSP → magnetopause rule (Shue dayside,
+  0 nightside); class MSH or SW → the spacecraft X. A SW point upstream of the nose gets a negative lag
+  (later OMNI), as it should.
+- Example: a class-MSP point rejected for probability at X = −15 R_E gets the nightside magnetopause target
+  (X = 0): lag ≈ (13 − 0) · 6378 / 400 ≈ 3.5 min, where the spacecraft target would give ≈ 7.4 min.
+- The stage 7 boundary models use OMNI at t − lag on every row (stage 7 spec), so `lag` and the model inputs
+  of a row always agree.
