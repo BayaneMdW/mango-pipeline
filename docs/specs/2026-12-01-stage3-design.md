@@ -50,8 +50,9 @@ only the input data changes.
 
 ## 4. Prediction and output (Decided)
 
-- Apply each model to **every 5 s point** (as v1; the model is trained on 1-min means). This keeps the
-  crossing-time precision needed in stage 6.
+- Apply each model to **every 5 s point** (as v1; the model is trained on 1-min means), for region
+  selection (stage 4). Stage 6 does not use these 5 s predictions: it applies the same frozen models to
+  1-min means, because 5 s classes flicker near boundaries (stage 6 spec §3, 2026-12-02).
 - Output per 5 s point: predicted class, **smoothed with a 3-point median filter on the class** (as v1),
   and the three probabilities `p_msp, p_msh, p_sw`. Region picking and thresholds are left to stage 4,
   so they can change without reclassifying.
