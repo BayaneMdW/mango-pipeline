@@ -1,5 +1,310 @@
 {
  "products": {
+  "cda/MMS1_FGM_SRVY_L2/mms1_fgm_b_gsm_srvy_l2": {
+   "selection": "mms1",
+   "window": [
+    "2017-01-01T12:00:00.000000000",
+    "2017-01-01T12:10:00.000000000"
+   ],
+   "n": 9600,
+   "median_dt_s": 0.062500852,
+   "unit": "nT",
+   "columns": [
+    "Bx GSM",
+    "By GSM",
+    "Bz GSM",
+    "Bt"
+   ],
+   "file": "cda__MMS1_FGM_SRVY_L2__mms1_fgm_b_gsm_srvy_l2.npz"
+  },
+  "cda/MMS1_FPI_FAST_L2_DIS-MOMS/mms1_dis_bulkv_gse_fast": {
+   "selection": "mms1",
+   "window": [
+    "2017-01-01T12:00:00.000000000",
+    "2017-01-01T14:00:00.000000000"
+   ],
+   "n": 1600,
+   "median_dt_s": 4.500036,
+   "unit": "km/s",
+   "columns": [
+    "Vx_GSE",
+    "Vy_GSE",
+    "Vz_GSE"
+   ],
+   "file": "cda__MMS1_FPI_FAST_L2_DIS-MOMS__mms1_dis_bulkv_gse_fast.npz"
+  },
+  "cda/MMS1_FPI_FAST_L2_DIS-MOMS/mms1_dis_numberdensity_fast": {
+   "selection": "mms1",
+   "window": [
+    "2017-01-01T12:00:00.000000000",
+    "2017-01-01T14:00:00.000000000"
+   ],
+   "n": 1600,
+   "median_dt_s": 4.500036,
+   "unit": "cm^-3",
+   "columns": [
+    "N"
+   ],
+   "file": "cda__MMS1_FPI_FAST_L2_DIS-MOMS__mms1_dis_numberdensity_fast.npz"
+  },
+  "cda/MMS1_FPI_FAST_L2_DIS-MOMS/mms1_dis_temppara_fast": {
+   "selection": "mms1",
+   "window": [
+    "2017-01-01T12:00:00.000000000",
+    "2017-01-01T14:00:00.000000000"
+   ],
+   "n": 1600,
+   "median_dt_s": 4.500036,
+   "unit": "eV",
+   "columns": [
+    "eT_para"
+   ],
+   "file": "cda__MMS1_FPI_FAST_L2_DIS-MOMS__mms1_dis_temppara_fast.npz"
+  },
+  "cda/MMS1_FPI_FAST_L2_DIS-MOMS/mms1_dis_tempperp_fast": {
+   "selection": "mms1",
+   "window": [
+    "2017-01-01T12:00:00.000000000",
+    "2017-01-01T14:00:00.000000000"
+   ],
+   "n": 1600,
+   "median_dt_s": 4.500036,
+   "unit": "eV",
+   "columns": [
+    "eT_perp"
+   ],
+   "file": "cda__MMS1_FPI_FAST_L2_DIS-MOMS__mms1_dis_tempperp_fast.npz"
+  },
+  "cda/OMNI_HRO2_1MIN/BSN_x": {
+   "selection": "omni",
+   "window": [
+    "2015-03-17T00:00:00.000000000",
+    "2015-03-18T00:00:00.000000000"
+   ],
+   "n": 1440,
+   "median_dt_s": 60.0,
+   "unit": "Re",
+   "columns": [
+    "x (BSN), GSE"
+   ],
+   "file": "cda__OMNI_HRO2_1MIN__BSN_x.npz"
+  },
+  "cda/OMNI_HRO2_1MIN/BX_GSE": {
+   "selection": "omni",
+   "window": [
+    "2015-03-17T00:00:00.000000000",
+    "2015-03-18T00:00:00.000000000"
+   ],
+   "n": 1440,
+   "median_dt_s": 60.0,
+   "unit": "nT",
+   "columns": [
+    "Bx, GSE"
+   ],
+   "file": "cda__OMNI_HRO2_1MIN__BX_GSE.npz"
+  },
+  "cda/OMNI_HRO2_1MIN/BY_GSM": {
+   "selection": "omni",
+   "window": [
+    "2015-03-17T00:00:00.000000000",
+    "2015-03-18T00:00:00.000000000"
+   ],
+   "n": 1440,
+   "median_dt_s": 60.0,
+   "unit": "nT",
+   "columns": [
+    "By, GSM"
+   ],
+   "file": "cda__OMNI_HRO2_1MIN__BY_GSM.npz"
+  },
+  "cda/OMNI_HRO2_1MIN/BZ_GSM": {
+   "selection": "omni",
+   "window": [
+    "2015-03-17T00:00:00.000000000",
+    "2015-03-18T00:00:00.000000000"
+   ],
+   "n": 1440,
+   "median_dt_s": 60.0,
+   "unit": "nT",
+   "columns": [
+    "Bz, GSM"
+   ],
+   "file": "cda__OMNI_HRO2_1MIN__BZ_GSM.npz"
+  },
+  "cda/OMNI_HRO2_1MIN/Beta": {
+   "selection": "omni",
+   "window": [
+    "2015-03-17T00:00:00.000000000",
+    "2015-03-18T00:00:00.000000000"
+   ],
+   "n": 1440,
+   "median_dt_s": 60.0,
+   "unit": null,
+   "columns": [
+    "Plasma Beta"
+   ],
+   "file": "cda__OMNI_HRO2_1MIN__Beta.npz"
+  },
+  "cda/OMNI_HRO2_1MIN/Mach_num": {
+   "selection": "omni",
+   "window": [
+    "2015-03-17T00:00:00.000000000",
+    "2015-03-18T00:00:00.000000000"
+   ],
+   "n": 1440,
+   "median_dt_s": 60.0,
+   "unit": null,
+   "columns": [
+    "Alfven Mach No."
+   ],
+   "file": "cda__OMNI_HRO2_1MIN__Mach_num.npz"
+  },
+  "cda/OMNI_HRO2_1MIN/Pressure": {
+   "selection": "omni",
+   "window": [
+    "2015-03-17T00:00:00.000000000",
+    "2015-03-18T00:00:00.000000000"
+   ],
+   "n": 1440,
+   "median_dt_s": 60.0,
+   "unit": "nPa",
+   "columns": [
+    "Flow pressure"
+   ],
+   "file": "cda__OMNI_HRO2_1MIN__Pressure.npz"
+  },
+  "cda/OMNI_HRO2_1MIN/T": {
+   "selection": "omni",
+   "window": [
+    "2015-03-17T00:00:00.000000000",
+    "2015-03-18T00:00:00.000000000"
+   ],
+   "n": 1440,
+   "median_dt_s": 60.0,
+   "unit": "K",
+   "columns": [
+    "temperature"
+   ],
+   "file": "cda__OMNI_HRO2_1MIN__T.npz"
+  },
+  "cda/OMNI_HRO2_1MIN/Vx": {
+   "selection": "omni",
+   "window": [
+    "2015-03-17T00:00:00.000000000",
+    "2015-03-18T00:00:00.000000000"
+   ],
+   "n": 1440,
+   "median_dt_s": 60.0,
+   "unit": "km/s",
+   "columns": [
+    "Vx Velocity, GSE"
+   ],
+   "file": "cda__OMNI_HRO2_1MIN__Vx.npz"
+  },
+  "cda/OMNI_HRO2_1MIN/Vy": {
+   "selection": "omni",
+   "window": [
+    "2015-03-17T00:00:00.000000000",
+    "2015-03-18T00:00:00.000000000"
+   ],
+   "n": 1440,
+   "median_dt_s": 60.0,
+   "unit": "km/s",
+   "columns": [
+    "Vy Velocity, GSE"
+   ],
+   "file": "cda__OMNI_HRO2_1MIN__Vy.npz"
+  },
+  "cda/OMNI_HRO2_1MIN/Vz": {
+   "selection": "omni",
+   "window": [
+    "2015-03-17T00:00:00.000000000",
+    "2015-03-18T00:00:00.000000000"
+   ],
+   "n": 1440,
+   "median_dt_s": 60.0,
+   "unit": "km/s",
+   "columns": [
+    "Vz Velocity, GSE"
+   ],
+   "file": "cda__OMNI_HRO2_1MIN__Vz.npz"
+  },
+  "cda/OMNI_HRO2_1MIN/proton_density": {
+   "selection": "omni",
+   "window": [
+    "2015-03-17T00:00:00.000000000",
+    "2015-03-18T00:00:00.000000000"
+   ],
+   "n": 1440,
+   "median_dt_s": 60.0,
+   "unit": "n/cc",
+   "columns": [
+    "Proton density"
+   ],
+   "file": "cda__OMNI_HRO2_1MIN__proton_density.npz"
+  },
+  "cda/THA_L2_FGM/tha_fgs_gsm": {
+   "selection": "tha",
+   "window": [
+    "2015-03-17T00:00:00.000000000",
+    "2015-03-17T02:00:00.000000000"
+   ],
+   "n": 2006,
+   "median_dt_s": 2.885914062,
+   "unit": "nT GSM (All Qs)",
+   "columns": [
+    "Bx FGS-D",
+    "By FGS-D",
+    "Bz FGS-D"
+   ],
+   "file": "cda__THA_L2_FGM__tha_fgs_gsm.npz"
+  },
+  "cda/THA_L2_MOM/tha_peim_density": {
+   "selection": "tha",
+   "window": [
+    "2015-03-17T00:00:00.000000000",
+    "2015-03-17T02:00:00.000000000"
+   ],
+   "n": 2433,
+   "median_dt_s": 2.88590625,
+   "unit": "cm^-3 (All Qs)",
+   "columns": [
+    "N_ion MOM ESA-A"
+   ],
+   "file": "cda__THA_L2_MOM__tha_peim_density.npz"
+  },
+  "cda/THA_L2_MOM/tha_peim_t3_mag": {
+   "selection": "tha",
+   "window": [
+    "2015-03-17T00:00:00.000000000",
+    "2015-03-17T02:00:00.000000000"
+   ],
+   "n": 2433,
+   "median_dt_s": 2.88590625,
+   "unit": "eV (All Qs)",
+   "columns": [
+    "Tx_ion FA MOM ESA-A",
+    "Ty_ion FA MOM ESA-A",
+    "Tz_ion FA MOM ESA-A"
+   ],
+   "file": "cda__THA_L2_MOM__tha_peim_t3_mag.npz"
+  },
+  "cda/THA_L2_MOM/tha_peim_velocity_gsm": {
+   "selection": "tha",
+   "window": [
+    "2015-03-17T00:00:00.000000000",
+    "2015-03-17T02:00:00.000000000"
+   ],
+   "n": 2433,
+   "median_dt_s": 2.88590625,
+   "unit": "km/s (All Qs)",
+   "columns": [
+    "Vx_ion GSM MOM ESA-A",
+    "Vy_ion GSM MOM ESA-A",
+    "Vz_ion GSM MOM ESA-A"
+   ],
+   "file": "cda__THA_L2_MOM__tha_peim_velocity_gsm.npz"
+  },
   "csa/C1_CP_CIS-HIA_ONBOARD_MOMENTS/density__C1_CP_CIS-HIA_ONBOARD_MOMENTS": {
    "selection": "c1",
    "window": [

@@ -223,7 +223,7 @@ cadence_s = 0.125
 fetch_days = 1
 [[spacecraft.MMS1.groups.B.products]]
 id = "cda/MMS1_FGM_SRVY_L2/mms1_fgm_b_gsm_srvy_l2"
-unit = "nT (all flags)"
+unit = "nT"
 columns = ["Bx GSM", "By GSM", "Bz GSM"]
 
 [spacecraft.MMS1.groups.Np]

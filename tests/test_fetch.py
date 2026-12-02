@@ -35,13 +35,16 @@ for _name in ("THA", "MMS1", "C1"):
 for _p in load_omni().variables.values():
     _CADENCE[_p.id], _UNIT[_p.id], _COLUMNS[_p.id] = 60.0, _p.unit, _p.columns
 PRODUCTS = sorted(_CADENCE)
+_MMS_FGM = "cda/MMS1_FGM_SRVY_L2/mms1_fgm_b_gsm_srvy_l2"
 
 
 @pytest.mark.parametrize("product", PRODUCTS)
 def test_manifest_cadence_matches_config(product, manifest, require_recorded):
     require_recorded(product)
     median_dt = manifest["products"][product]["median_dt_s"]
-    assert abs(median_dt / _CADENCE[product] - 1) < 0.1
+    # MMS FGM survey switches between 8 Hz (slow) and 16 Hz (fast): dt only shrinks (spec §3.4).
+    allowed = [1.0, 0.5] if product == _MMS_FGM else [1.0]
+    assert any(abs(median_dt / (_CADENCE[product] * f) - 1) < 0.1 for f in allowed)
 
 
 @pytest.mark.parametrize("product", PRODUCTS)
@@ -60,10 +63,10 @@ def test_manifest_units_and_columns_match_config(
         assert (np.asarray(v.time).astype("datetime64[s]").astype(int) % 60 == 0).all()
 
 
-def test_mms_fixture_is_8hz(manifest, require_recorded):
-    product = "cda/MMS1_FGM_SRVY_L2/mms1_fgm_b_gsm_srvy_l2"
-    require_recorded(product)
-    assert manifest["products"][product]["median_dt_s"] == pytest.approx(0.125, rel=0.01)
+def test_mms_fixture_is_16hz(manifest, require_recorded):
+    """The recorded window (2017-01-01 12:00-12:10) is in fast survey, 16 Hz (recorded 2026-12-02)."""
+    require_recorded(_MMS_FGM)
+    assert manifest["products"][_MMS_FGM]["median_dt_s"] == pytest.approx(0.0625, rel=0.01)
 
 
 # ---- HTTP_PROXY ----

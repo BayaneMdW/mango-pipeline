@@ -43,7 +43,7 @@ def targets(selected: set[str]) -> dict[str, list[Target]]:
     out: dict[str, list[Target]] = {}
     if "tha" in selected:
         out["tha"] = _sc_targets("THA", "2015-03-17T00:00", "2015-03-17T02:00")
-    if "mms1" in selected:  # FGM at 8 Hz: only 10 min
+    if "mms1" in selected:  # FGM at 16 Hz (fast survey) in this window: only 10 min
         out["mms1"] = _sc_targets(
             "MMS1", "2017-01-01T12:00", "2017-01-01T14:00", "2017-01-01T12:10"
         )
