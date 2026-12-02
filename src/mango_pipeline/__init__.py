@@ -10,4 +10,5 @@ os.environ["SPEASY_CORE_DISABLED_PROVIDERS"] = ",".join(_disabled)
 
 # Bumped on any behaviour change (also on a speasy or spacepy upgrade).
 # 2: 3-point median filter replaces the Hampel filter; OMNI unfiltered (2026-12-02).
-DATA_VERSION: int = 2
+# 3: Np, V, T joined as one moment unit; n_mom replaces n_Np, n_V, n_T (2026-12-02).
+DATA_VERSION: int = 3

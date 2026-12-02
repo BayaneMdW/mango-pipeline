@@ -59,6 +59,7 @@ def test_content():
         "n_sanitized_out": 1,
         "n_duplicates": 0,
         "n_unfiltered": 0,
+        "n_unjoined": 0,
     }
     assert prov["t0"] == "2015-03-01T00:00:00Z" and prov["t1"] == "2015-04-01T00:00:00Z"
     assert prov["n_rows"] == 3 and prov["error"] is None and "written_at" in prov

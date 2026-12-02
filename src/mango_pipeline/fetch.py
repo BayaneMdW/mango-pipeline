@@ -64,6 +64,7 @@ class GroupStats:
     n_sanitized_out: int = 0
     n_duplicates: int = 0
     n_unfiltered: int = 0  # samples in segments too short (< 3) for the median filter
+    n_unjoined: int = 0  # clean samples dropped because another moment quantity was not valid
 
     def __add__(self, other: "GroupStats") -> "GroupStats":
         return GroupStats(
@@ -71,6 +72,7 @@ class GroupStats:
             self.n_sanitized_out + other.n_sanitized_out,
             self.n_duplicates + other.n_duplicates,
             self.n_unfiltered + other.n_unfiltered,
+            self.n_unjoined + other.n_unjoined,
         )
 
 

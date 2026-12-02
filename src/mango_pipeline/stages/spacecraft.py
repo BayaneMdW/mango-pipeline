@@ -56,19 +56,27 @@ GROUP_COLUMNS: dict[str, tuple[str, ...]] = {
     "T": ("Tp",),
 }
 POSITION_COLUMNS: tuple[str, ...] = ("X", "Y", "Z", "R", "theta", "phi")
+# Groups processed together: Np, V and T come from the same moment measurement, so a moment sample
+# is used only if all three are valid (joined on time before the median filter and the means).
+UNITS: dict[str, tuple[str, ...]] = {"B": ("B",), "mom": ("Np", "V", "T")}
 COLUMNS: tuple[str, ...] = (
     ("time",)
     + tuple(c for g in GROUP_NAMES for c in GROUP_COLUMNS[g])
     + POSITION_COLUMNS
-    + tuple(f"n_{g}" for g in GROUP_NAMES)
+    + tuple(f"n_{u}" for u in UNITS)
 )
 
 
 @dataclass
-class ProcessedGroup:
-    acc: BinAccumulator
-    stats: GroupStats
+class ProcessedUnit:
+    acc: BinAccumulator  # all components of the unit's groups, in group order
+    slices: dict[str, slice]  # group -> its components in acc
+    stats: dict[str, GroupStats]  # per group
     products: dict[str, ProductInfo]  # month aggregate per product
+    group_products: dict[str, list[str]]  # group -> its product ids
+
+    def means(self, group: str) -> np.ndarray:
+        return self.acc.means()[:, self.slices[group]]
 
 
 @dataclass
@@ -152,45 +160,72 @@ def _merge_infos(infos: list[ProductInfo], checksum: str, last_update: str | Non
     )
 
 
-# ---- one group over one month ----
+# ---- one unit of groups over one month ----
 
 
-def process_group(
+def process_unit(
     fetch: Fetcher,
-    group: GroupConfig,
+    groups: list[GroupConfig],
     params: PipelineParams,
     t0: np.datetime64,
     t1: np.datetime64,
-) -> ProcessedGroup:
-    """Clean ``group`` at native resolution over ``[t0, t1)`` and accumulate it into 5 s bins."""
+) -> ProcessedUnit:
+    """Clean ``groups`` at native resolution over ``[t0, t1)`` and accumulate them into 5 s bins.
+
+    The groups are joined on time after cleaning: a sample is used only at times where every group
+    has a valid sample (``n_unjoined`` counts, per group, the samples dropped by the join). Then
+    the 3-point median filter runs on the joined series and the samples are binned together, so
+    the unit has one sample count per bin. All groups must share cadence and ``fetch_days``.
+    """
     t0, t1 = _ns(t0), _ns(t1)
+    g0 = groups[0]
+    if any(g.cadence_s != g0.cadence_s or g.fetch_days != g0.fetch_days for g in groups):
+        raise ValueError(f"groups {[g.name for g in groups]} differ in cadence or fetch_days")
+    widths = [sum(len(p.columns) for p in g.products) for g in groups]
+    edges = np.concatenate([[0], np.cumsum(widths)])
+    slices = {g.name: slice(int(edges[i]), int(edges[i + 1])) for i, g in enumerate(groups)}
     n_bins = len(bin_grid(t0, t1, params.bin_s))
-    acc = BinAccumulator.zeros(n_bins, sum(len(p.columns) for p in group.products))
+    acc = BinAccumulator.zeros(n_bins, int(edges[-1]))
+    products_cfg = [p for g in groups for p in g.products]
     hashers = {
-        p.id: hashlib.sha256(checksum_header(p.id, t0, t1, len(p.columns))) for p in group.products
+        p.id: hashlib.sha256(checksum_header(p.id, t0, t1, len(p.columns))) for p in products_cfg
     }
     overlap = _seconds(params.overlap_s)
-    max_gap = _seconds(params.gap_factor * group.cadence_s)
-    stats = GroupStats()
-    infos: dict[str, list[ProductInfo]] = {p.id: [] for p in group.products}
-    for a, b in _sub_chunks(t0, t1, group.fetch_days):
-        native, s, chunk_infos = load_group(
-            fetch, group, a - overlap, b + overlap, trim=(a, b), hashers=hashers
-        )
-        for pid, info in chunk_infos.items():
-            infos[pid].append(info)
-        stats = stats + s
-        if len(native.time) == 0:
+    max_gap = _seconds(params.gap_factor * g0.cadence_s)
+    stats = {g.name: GroupStats() for g in groups}
+    infos: dict[str, list[ProductInfo]] = {p.id: [] for p in products_cfg}
+    for a, b in _sub_chunks(t0, t1, g0.fetch_days):
+        natives = []
+        for g in groups:
+            native, s, chunk_infos = load_group(
+                fetch, g, a - overlap, b + overlap, trim=(a, b), hashers=hashers
+            )
+            for pid, info in chunk_infos.items():
+                infos[pid].append(info)
+            stats[g.name] = stats[g.name] + s
+            natives.append(native)
+        common = natives[0].time
+        for n in natives[1:]:
+            common = np.intersect1d(common, n.time, assume_unique=True)
+        for g, n in zip(groups, natives, strict=True):
+            inside = (n.time >= a) & (n.time < b)
+            joined = np.isin(n.time[inside], common, assume_unique=True)
+            stats[g.name] = stats[g.name] + GroupStats(n_unjoined=int((~joined).sum()))
+        if len(common) == 0:
             continue
-        res = median3(native.time, native.values, max_gap=max_gap)
-        inside = (native.time >= a) & (native.time < b)
-        stats = stats + GroupStats(n_unfiltered=int(res.unfiltered[inside].sum()))
-        acc.add(native.time[inside], res.values[inside], t0, params.bin_s)
+        values = np.hstack([n.values[np.searchsorted(n.time, common)] for n in natives])
+        res = median3(common, values, max_gap=max_gap)
+        inside = (common >= a) & (common < b)
+        n_unf = int(res.unfiltered[inside].sum())
+        for g in groups:
+            stats[g.name] = stats[g.name] + GroupStats(n_unfiltered=n_unf)
+        acc.add(common[inside], res.values[inside], t0, params.bin_s)
     products = {
         pid: _merge_infos(infos[pid], hashers[pid].hexdigest(), product_last_update(pid))
         for pid in infos
     }
-    return ProcessedGroup(acc, stats, products)
+    group_products = {g.name: [p.id for p in g.products] for g in groups}
+    return ProcessedUnit(acc, slices, stats, products, group_products)
 
 
 # ---- positions ----
@@ -256,7 +291,7 @@ def _check_groups(sc: SpacecraftConfig) -> None:
 
 
 def _empty_reasons(
-    groups: dict[str, ProcessedGroup],
+    units: dict[str, ProcessedUnit],
     have_all: np.ndarray,
     has_pos: np.ndarray,
     pos: _Positions,
@@ -264,25 +299,32 @@ def _empty_reasons(
 ) -> list[str]:
     """Why a month has no row: which group or position is missing, and why."""
     reasons: list[str] = []
-    for name in GROUP_NAMES:
-        pg = groups[name]
-        if (pg.acc.n_valid > 0).any():
+    for unit_name, unit in units.items():
+        if (unit.acc.n_valid > 0).any():
             continue
-        missing = [pid for pid, info in pg.products.items() if info.first is None]
-        if missing:
-            reasons.append(f"group {name}: no data returned for {', '.join(missing)}")
-        else:
-            s = pg.stats
+        found = False
+        for name in UNITS[unit_name]:
+            missing = [pid for pid in unit.group_products[name] if unit.products[pid].first is None]
+            s = unit.stats[name]
+            if missing:
+                reasons.append(f"group {name}: no data returned for {', '.join(missing)}")
+                found = True
+            elif s.n_raw - s.n_sanitized_out - s.n_duplicates <= 0:
+                reasons.append(
+                    f"group {name}: no valid sample left of {s.n_raw} raw "
+                    f"(sanitized out {s.n_sanitized_out}, duplicates {s.n_duplicates})"
+                )
+                found = True
+        if not found:
             reasons.append(
-                f"group {name}: no valid sample left of {s.n_raw} raw "
-                f"(sanitized out {s.n_sanitized_out}, duplicates {s.n_duplicates})"
+                f"{unit_name}: no time where all of {', '.join(UNITS[unit_name])} are valid"
             )
     if not reasons and not have_all.any():
-        reasons.append("no 5 s bin has all four groups")
+        reasons.append("no 5 s bin has both B and moments")
     if len(pos.time) == 0:
         reasons.append(f"position {position_id}: no data returned")
     elif have_all.any() and not has_pos.any():
-        reasons.append(f"position {position_id}: no bin with all four groups has a position")
+        reasons.append(f"position {position_id}: no bin with B and moments has a position")
     return reasons
 
 
@@ -291,13 +333,13 @@ def _assemble(
     params: PipelineParams,
     t0: np.datetime64,
     t1: np.datetime64,
-    groups: dict[str, ProcessedGroup],
+    units: dict[str, ProcessedUnit],
     pos: _Positions,
 ) -> tuple[pl.DataFrame, list[str]]:
-    """Rows of the month: bins with every group and a position, in GSM, with Tp."""
+    """Rows of the month: bins with B, moments and a position, in GSM, with Tp."""
     starts = bin_grid(t0, t1, params.bin_s)
     centres = bin_centres(starts, params.bin_s)
-    have_all = np.logical_and.reduce([groups[g].acc.n_valid > 0 for g in GROUP_NAMES])
+    have_all = np.logical_and.reduce([u.acc.n_valid > 0 for u in units.values()])
     idx = np.flatnonzero(have_all)
     xyz = interpolate_positions(
         pos.time,
@@ -307,11 +349,12 @@ def _assemble(
         re_km=params.re_km,
     )
     has_pos = np.isfinite(xyz).all(axis=1)
-    reasons = [] if has_pos.any() else _empty_reasons(groups, have_all, has_pos, pos, sc.position)
+    reasons = [] if has_pos.any() else _empty_reasons(units, have_all, has_pos, pos, sc.position)
     idx, xyz = idx[has_pos], xyz[has_pos]
     time = centres[idx]
 
-    means = {g: groups[g].acc.means()[idx] for g in GROUP_NAMES}
+    unit_of = {g: u for u, gs in UNITS.items() for g in gs}
+    means = {g: units[unit_of[g]].means(g)[idx] for g in GROUP_NAMES}
     for g in GROUP_NAMES:  # only the surviving rows: the rotation is slow
         if sc.groups[g].frame == "GSE":
             means[g] = gse_to_gsm(time, means[g])
@@ -327,8 +370,8 @@ def _assemble(
     for j, c in enumerate(POSITION_COLUMNS):
         source = xyz[:, j] if j < 3 else sph[:, j - 3]
         cols[c] = pl.Series(c, source, dtype=pl.Float64)
-    for g in GROUP_NAMES:
-        cols[f"n_{g}"] = pl.Series(f"n_{g}", groups[g].acc.n_valid[idx], dtype=pl.Int64)
+    for u in UNITS:
+        cols[f"n_{u}"] = pl.Series(f"n_{u}", units[u].acc.n_valid[idx], dtype=pl.Int64)
     return pl.DataFrame([cols[c] for c in COLUMNS]), reasons
 
 
@@ -338,10 +381,13 @@ def _process_month(
     fetch: Fetcher,
     t0: np.datetime64,
     t1: np.datetime64,
-) -> tuple[dict[str, ProcessedGroup], _Positions]:
+) -> tuple[dict[str, ProcessedUnit], _Positions]:
     _check_groups(sc)
-    groups = {g: process_group(fetch, sc.groups[g], params, t0, t1) for g in GROUP_NAMES}
-    return groups, _fetch_positions(fetch, sc, params, t0, t1)
+    units = {
+        u: process_unit(fetch, [sc.groups[g] for g in gs], params, t0, t1)
+        for u, gs in UNITS.items()
+    }
+    return units, _fetch_positions(fetch, sc, params, t0, t1)
 
 
 def _provenance(
@@ -349,20 +395,21 @@ def _provenance(
     params: PipelineParams,
     t0: np.datetime64,
     t1: np.datetime64,
-    groups: dict[str, ProcessedGroup],
+    units: dict[str, ProcessedUnit],
     pos: _Positions,
     n_rows: int | None,
     empty_reason: list[str] | None = None,
 ) -> dict[str, Any]:
-    products = {pid: info for g in GROUP_NAMES for pid, info in groups[g].products.items()}
+    products = {pid: info for u in units.values() for pid, info in u.products.items()}
     products[sc.position] = pos.info
+    stats = {g: s for u in units.values() for g, s in u.stats.items()}
     return make_provenance(
         config=sc,
         params=params,
         t0=t0,
         t1=t1,
         products=products,
-        groups={g: groups[g].stats for g in GROUP_NAMES},
+        groups={g: stats[g] for g in GROUP_NAMES},
         n_rows=n_rows,
         empty_reason=empty_reason,
     )
@@ -377,9 +424,9 @@ def build_month(
 ) -> tuple[pl.DataFrame, dict[str, Any]]:
     """Rows and provenance of ``sc`` over ``[t0, t1)`` (bounds multiples of ``bin_s``)."""
     t0, t1 = _ns(t0), _ns(t1)
-    groups, pos = _process_month(sc, params, fetch, t0, t1)
-    df, reasons = _assemble(sc, params, t0, t1, groups, pos)
-    return df, _provenance(sc, params, t0, t1, groups, pos, df.height, reasons or None)
+    units, pos = _process_month(sc, params, fetch, t0, t1)
+    df, reasons = _assemble(sc, params, t0, t1, units, pos)
+    return df, _provenance(sc, params, t0, t1, units, pos, df.height, reasons or None)
 
 
 # ---- months and runs ----
@@ -419,12 +466,12 @@ def _run_month(
     """Build one month unless current; any exception becomes an "error" result."""
     parquet, js = month_paths(params.output_root, sc.name, month)
     try:
-        groups, pos = _process_month(sc, params, fetch, t0, t1)
-        prov = _provenance(sc, params, t0, t1, groups, pos, n_rows=None)
+        units, pos = _process_month(sc, params, fetch, t0, t1)
+        prov = _provenance(sc, params, t0, t1, units, pos, n_rows=None)
         if not force and is_current(js, parquet, prov):
             n_rows = int(json.loads(js.read_text("utf-8"))["n_rows"])
             return MonthResult(month, "skipped", n_rows)
-        df, reasons = _assemble(sc, params, t0, t1, groups, pos)  # the slow part (rotation)
+        df, reasons = _assemble(sc, params, t0, t1, units, pos)  # the slow part (rotation)
         prov["n_rows"] = df.height
         prov["empty_reason"] = reasons or None
         write_atomic(df if df.height else None, prov, parquet, js)

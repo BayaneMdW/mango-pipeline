@@ -61,8 +61,10 @@ Per product, before any averaging:
 
 - Fixed UTC grid of 5 s bins `[t, t + 5 s)`, `t` a multiple of 5 s since the epoch; each bin is
   **labelled at its centre** `t + 2.5 s`. Mean of the valid native samples of each group.
-- Per bin and group: number of native samples used (`n_B`, `n_Np`, `n_V`, `n_T`). The
-  `flag_*` columns were dropped with the Hampel filter (§9 D6).
+- Per bin: number of native samples used, `n_B` for B and `n_mom` for the moments. Np, V and
+  T come from one moment measurement and are joined on time before the median filter: a moment
+  sample is used only if all three are valid (§9 D7). The `flag_*` columns were dropped with the
+  Hampel filter (§9 D6).
 - A bin is **dropped if any core group is empty** or if it has no position.
 - **Tp** = (T∥ + 2 T⊥)/3 (THEMIS: mean of the 3 field-aligned diagonal terms), in K from the declared units:
   eV × 1.160451812e4 (THEMIS, MMS), MK × 1e6 (CSA). v1 multiplied CSA-origin values by 1.16e4
@@ -84,11 +86,11 @@ Per product, before any averaging:
 
 - No raw store: speasy and its cache are the raw layer. Fetch per month (≤ 1 month), process, write
   Parquet partitioned by (spacecraft, year): `<root>/spacecraft/sc=THA/year=2015/2015-03.parquet`.
-- Columns: `time` (bin centre, UTC), `Bx By Bz Np Vx Vy Vz Tp X Y Z R theta phi`, `n_*`.
+- Columns: `time` (bin centre, UTC), `Bx By Bz Np Vx Vy Vz Tp X Y Z R theta phi`, `n_B`, `n_mom`.
 - One provenance JSON per chunk: a `DATA_VERSION` bumped on behaviour changes, package and library
   versions (speasy, numpy, scipy, spacepy gate the rebuild; package and polars are recorded only), the effective product config, pipeline
   parameters, CSA `product_last_update`, per-group counts (raw, sanitized out, duplicates,
-  unfiltered) and **our checksum of the fetched values** (detects upstream changes on
+  unfiltered, unjoined) and **our checksum of the fetched values** (detects upstream changes on
   re-runs, once speasy's cache revalidates). CDA FILE CDF versions are deferred. A chunk is rebuilt
   unless its output exists with matching provenance. Writes are atomic; a failing month is recorded
   and the run continues.
@@ -208,6 +210,15 @@ Taken while executing the plan (Tasks 1–10 done; 11 in progress, 2026-12-02). 
   time order, after a header `(product id, t0, t1, "<f8", ncomp)`; positions are checksummed too.
 - **T raw count:** `n_raw` for T adds the T∥ and T⊥ samples (plan convention), so
   `n_unfiltered / n_raw` for T reads half the per-row ratio.
+- **D7 — Joint moments, one count `n_mom` (decided 2026-12-02).** `n_Np`, `n_V` and `n_T` were
+  checked with the median filter on real months: equal on every row of MMS1 2017-01 (305,761 rows)
+  and of THA 2015-03 except 2 of 527,471 rows, where THA T has extra fill values (4,108 T samples
+  sanitized out against 203 for Np and V); equal on the C1, THA and MMS1 fixtures. Np, V and T
+  are therefore processed as one unit: cleaned per product, joined on time (a sample is used only
+  where all three are valid), median-filtered on the joined series, binned together. One column
+  `n_mom` replaces `n_Np n_V n_T`; provenance keeps per-group counts and adds `n_unjoined`
+  (clean samples dropped because another moment quantity was not valid). B stays alone (`n_B`).
+  `DATA_VERSION` 3.
 
 **Still open (asked, not answered):** (a) a failing month deletes the month's previous Parquet
 (implemented; recommended to keep); (b) leave `release_end`, spacecraft start/end and `fetch_days`

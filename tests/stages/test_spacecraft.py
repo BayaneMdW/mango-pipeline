@@ -21,7 +21,7 @@ from mango_pipeline.stages.spacecraft import (
     build_month,
     month_paths,
     month_spans,
-    process_group,
+    process_unit,
     run_spacecraft,
 )
 
@@ -110,7 +110,7 @@ def _check_grid_and_columns(df: pl.DataFrame) -> None:
     assert set((t % 5_000_000_000).tolist()) == {2_500_000_000}  # :02.5 and :07.5
     for c in COLUMNS[1:]:
         assert df[c].null_count() == 0
-    assert (df["n_B"] > 0).all() and (df["n_T"] > 0).all()
+    assert (df["n_B"] > 0).all() and (df["n_mom"] > 0).all()
 
 
 def test_tha_grid_and_columns(recorded_fetch, require_recorded, params):
@@ -205,7 +205,7 @@ def test_tp_exact_from_raw(c1_month, recorded_fetch):
     t_perp, perp = _raw(recorded_fetch, t_ids[1], "T")
     assert (t_par == t_perp).all()
     checked = 0
-    for i, mask in _bin_rows(df, t_par, "n_T"):
+    for i, mask in _bin_rows(df, t_par, "n_mom"):
         expected = (par[mask, 0].mean() + 2 * perp[mask, 0].mean()) / 3 * 1e6
         assert df["Tp"][i] == pytest.approx(expected, rel=1e-12)
         checked += 1
@@ -254,6 +254,7 @@ def test_counts_and_median_filter(synthetic, params):
         "n_sanitized_out": 1,
         "n_duplicates": 1,
         "n_unfiltered": 0,
+        "n_unjoined": 0,
     }
 
     # the spike is replaced by a neighbour's value: the bin mean is that of the median-filtered
@@ -289,12 +290,12 @@ def test_two_product_t_group_one_missing(synthetic, params):
     t_par, t_perp = synthetic.ids("T")
     t0, t1, hole = D("2017-01-01T12:00"), D("2017-01-01T13:00"), D("2017-01-01T12:30")
     f = synthetic.fetcher(fills={t_perp: [(hole, 0)]})
-    pg = process_group(f, sc.groups["T"], params, t0, t1)
+    pg = process_unit(f, [sc.groups["T"]], params, t0, t1)
     n = 3600 * 2 // 9  # 4.5 s cadence
-    assert pg.stats.n_raw == 2 * n  # counted per product
-    assert pg.stats.n_sanitized_out == 1  # only T_perp lost the row
+    assert pg.stats["T"].n_raw == 2 * n  # counted per product
+    assert pg.stats["T"].n_sanitized_out == 1  # only T_perp lost the row
     assert pg.acc.n_valid.sum() == n - 1  # the joined T sample is gone
-    ref = process_group(synthetic.fetcher(), sc.groups["T"], params, t0, t1)
+    ref = process_unit(synthetic.fetcher(), [sc.groups["T"]], params, t0, t1)
     k = int((hole - t0) / (5 * S))
     assert pg.acc.n_valid[k] == ref.acc.n_valid[k] - 1
     assert set(pg.products) == {t_par, t_perp}
@@ -304,14 +305,51 @@ def test_two_product_t_group_one_missing(synthetic, params):
 
 def test_csa_last_update_recorded(synthetic, params):
     sc = synthetic.clip("C1", "2005-01-01", "2005-01-02")
-    pg = process_group(
-        synthetic.fetcher(), sc.groups["Np"], params, D("2005-01-01"), D("2005-01-01T01:00")
+    pg = process_unit(
+        synthetic.fetcher(), [sc.groups["Np"]], params, D("2005-01-01"), D("2005-01-01T01:00")
     )
     (info,) = pg.products.values()
     assert info.last_update == "2024-05-06T07:08:09"
     assert info.median_dt_s == 4.0
     assert info.first == "2005-01-01T00:00:00.000000000"
     assert info.last == "2005-01-01T00:59:56.000000000"
+
+
+def test_moments_joined(synthetic, params):
+    """Np, V, T: one measurement. A fill in V drops that sample's Np and T too (n_mom = joint)."""
+    sc = synthetic.clip("THA", "2015-03-01", "2015-03-02")
+    (n_id,), (v_id,) = synthetic.ids("Np"), synthetic.ids("V")
+    t0, t1, hole = D("2015-03-01T06:00"), D("2015-03-01T07:00"), D("2015-03-01T06:30:00")
+    groups = [sc.groups[g] for g in ("Np", "V", "T")]
+    ref = process_unit(synthetic.fetcher(), groups, params, t0, t1)
+    pu = process_unit(synthetic.fetcher(fills={v_id: [(hole, 1)]}), groups, params, t0, t1)
+    k = int((hole - t0) / (5 * S))
+    assert pu.acc.n_valid[k] == ref.acc.n_valid[k] - 1
+    assert pu.stats["V"].n_sanitized_out == 1 and pu.stats["V"].n_unjoined == 0
+    assert pu.stats["Np"].n_unjoined == 1 and pu.stats["T"].n_unjoined == 1
+    assert pu.stats["Np"].n_sanitized_out == 0
+    # the bin's Np mean comes from the remaining sample only (3 s cadence: 2 samples per bin)
+    f = synthetic.fetcher()
+    raw = f(n_id, hole - 3 * S, hole + 9 * S)
+    assert raw is not None
+    filtered = median3(
+        np.asarray(raw.time).astype("datetime64[ns]"),
+        np.asarray(raw.values, dtype=float),
+        max_gap=9 * S,
+    ).values[:, 0]
+    # samples: hole-3, hole (dropped), hole+3, hole+6; after the join hole+3's neighbours are
+    # hole-3 and hole+6
+    expected = sorted([filtered[0], float(raw.values[2, 0]), float(raw.values[3, 0])])[1]
+    assert pu.means("Np")[k, 0] == pytest.approx(expected, rel=1e-6)
+
+
+def test_month_has_n_mom_not_per_quantity(synthetic, params):
+    df, prov = build_month(
+        synthetic.sc, params, synthetic.fetcher(), D("2015-03-01"), D("2015-03-02")
+    )
+    assert [c for c in df.columns if c.startswith("n_")] == ["n_B", "n_mom"]
+    assert set(prov["groups"]) == {"B", "Np", "V", "T"}
+    assert prov["groups"]["Np"]["n_unjoined"] == 0
 
 
 # ---- seams and checksums ----
