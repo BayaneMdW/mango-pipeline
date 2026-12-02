@@ -159,15 +159,21 @@ Span: 2000-01-01 (v1 start) to the release end; HRO2 covers 1995-01-01 to 2026-0
 | BSN_x | `x_bs[x_bs.X > 30] = NaN` | no threshold (same rule as everywhere) |
 
 Output columns: `time`, `Bx By Bz Np Vx Vy Vz T Pressure Beta Mach_num BSN_x` (GSM for B, V),
-`cone clock` (degrees), `filled`. The time label is kept as OMNI gives it (UNVERIFIED whether OMNI
-stamps the start of the minute; pairing will need it).
+`cone clock` (degrees), `filled`. The time label is kept as OMNI gives it: the **start** of the
+averaged minute ("The 1-min time tags are at the start (not midpoint) of the data used in the
+average"), and it is the arrival time at the bow shock nose, not the observation time ("Time tags in
+records of all these products are target-arrival times"),
+[OMNI HRO documentation](https://omniweb.gsfc.nasa.gov/html/HROdocum.html) §4 and §1, read
+2026-12-02. Pairing (stage 5) must account for both. Recorded as `time_tag` in each month's provenance.
+`filled` is True when any group of the minute was filled. Provenance per group adds `n_missing`
+(minutes of the month with no valid group row before the fill) and `n_filled`.
 
 - **Q6 — decided (a)**, see table. **Q7 — decided**: OMNI-only MAD floors Pressure 0.01 nPa,
   Beta 0.01, Mach_num 0.1, BSN_x 0.01 R_E; B, Np, V, T as spacecraft.
 
 ## 9. Decisions during implementation (Nicolas, 2026-12-01)
 
-Taken while executing the plan (Tasks 1–8 done; 9–11 not started). They override earlier text.
+Taken while executing the plan (Tasks 1–9 done; 10–11 not started, 2026-12-02). They override earlier text.
 
 - **D1 — Hampel edges: sliding window.** The clipped 3–4-sample edge window gave wrong results
   (segment start `0, 50, 50, 0, 0…`: the good sample 0 flagged, the first 50 kept; `50, 50, 0, 0…`
@@ -202,7 +208,9 @@ out of the rebuild key (recommended; as is, the next release rebuilds every mont
 flags ~13 % of B and V samples on one turbulent C1 hour (2005-01-01 00:30–01:30, 438 of 720 bins
 kept) — to decide at Task 11 with plots (k or window are config values).
 
-**Data caveats:** CDAWeb was down (NASA side) on 2026-12-01: CDAWeb unit/column strings come from
-master CDFs, to confirm with `tests/fixtures/record.py --only cda` (44 tests skip until then).
+**Data caveats:** CDAWeb was down (NASA side) on 2026-12-01; the fixtures were recorded on
+2026-12-02. The real data confirmed every THA and OMNI unit and column string, except MMS1 FGM:
+its unit is `nT`, not the master CDF's `nT (all flags)` (fixed). The recorded MMS1 window is 16 Hz
+fast survey.
 DS1 HIA: a fresh CSA request returns nothing (speasy#413), but the SciQLop cache returns data for
 2005-01-01 (881 samples), which masks the bug.
