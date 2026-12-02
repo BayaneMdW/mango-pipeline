@@ -1,0 +1,90 @@
+from typing import Any
+
+import pytest
+
+from mango_pipeline import cli
+from mango_pipeline.stages.spacecraft import MonthResult
+
+RESULTS = [
+    MonthResult("2015-01", "built", 120, {"B": 3, "Np": 0}),
+    MonthResult("2015-02", "skipped", 80, {"B": 1}),
+    MonthResult("2015-03", "empty", 0, {}),
+]
+ERROR = MonthResult("2015-04", "error", 0, {}, "RuntimeError: archive unreachable")
+
+
+def run(*args: str) -> int:
+    return cli.app(list(args), result_action="return_value")
+
+
+@pytest.fixture
+def calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, ...]]:
+    seen: list[tuple[Any, ...]] = []
+
+    def fake_sc(name: str, year: int, *, force: bool = False) -> list[MonthResult]:
+        seen.append(("spacecraft", name, year, force))
+        return list(RESULTS)
+
+    def fake_omni(year: int, *, force: bool = False) -> list[MonthResult]:
+        seen.append(("omni", year, force))
+        return list(RESULTS)
+
+    monkeypatch.setattr(cli, "_runner_spacecraft", lambda: fake_sc)
+    monkeypatch.setattr(cli, "_runner_omni", lambda: fake_omni)
+    monkeypatch.delenv("HTTP_PROXY", raising=False)
+    return seen
+
+
+def test_spacecraft_lines_and_exit_0(calls, capsys):
+    assert run("spacecraft", "--sc", "THA", "--year", "2015") == 0
+    assert calls == [("spacecraft", "THA", 2015, False)]
+    out = capsys.readouterr().out.splitlines()
+    assert out == [
+        "THA 2015-01 built 120 rows flagged B=3 Np=0",
+        "THA 2015-02 skipped 80 rows flagged B=1",
+        "THA 2015-03 empty 0 rows",
+    ]
+
+
+def test_omni_lines_and_force(calls, capsys):
+    assert run("omni", "--year", "2015", "--force") == 0
+    assert calls == [("omni", 2015, True)]
+    assert capsys.readouterr().out.splitlines()[0].startswith("OMNI 2015-01 built 120 rows")
+
+
+def test_error_month_exit_1(calls, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "_runner_omni", lambda: lambda year, force=False: [*RESULTS, ERROR])
+    assert run("omni", "--year", "2015") == 1
+    out = capsys.readouterr().out.splitlines()
+    assert out[-1] == "OMNI 2015-04 error 0 rows: RuntimeError: archive unreachable"
+    assert len(out) == 4  # the other months are still reported
+
+
+def test_unknown_spacecraft(calls, capsys):
+    assert run("spacecraft", "--sc", "THX", "--year", "2015") == 2
+    err = capsys.readouterr().err
+    assert "THX" in err and "THA" in err and "DS1" in err
+    assert calls == []
+
+
+@pytest.mark.parametrize("value", ["http://proxy:3128", ""])
+def test_http_proxy_refused_for_csa(calls, monkeypatch, capsys, value):
+    monkeypatch.setenv("HTTP_PROXY", value)
+    assert run("spacecraft", "--sc", "C1", "--year", "2005") == 2
+    assert "HTTP_PROXY" in capsys.readouterr().err
+    assert calls == []
+    assert run("spacecraft", "--sc", "THA", "--year", "2015") == 0  # CDAWeb only: allowed
+
+
+def test_no_month_in_range(calls, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "_runner_omni", lambda: lambda year, force=False: [])
+    assert run("omni", "--year", "1990") == 0
+    assert "no month in range" in capsys.readouterr().out
+
+
+def test_entry_point_declared():
+    import tomllib
+    from pathlib import Path
+
+    pyproject = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())
+    assert pyproject["project"]["scripts"]["mango-pipeline"] == "mango_pipeline.cli:app"
