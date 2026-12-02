@@ -28,10 +28,8 @@ def _error(message: str) -> int:
 
 
 def format_result(label: str, r: MonthResult) -> str:
-    """One line per month: ``<label> <YYYY-MM> <status> <rows> rows [flagged ...] [error]``."""
+    """One line per month: ``<label> <YYYY-MM> <status> <rows> rows[: error]``."""
     line = f"{label} {r.month} {r.status} {r.n_rows} rows"
-    if r.flags:
-        line += " flagged " + " ".join(f"{g}={n}" for g, n in r.flags.items())
     if r.error:
         line += f": {r.error}"
     return line

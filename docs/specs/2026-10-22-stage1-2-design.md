@@ -45,16 +45,13 @@ Per product, before any averaging:
    sample with any bad component is dropped. Duplicate timestamps: first kept, counted. Units are
    checked against the archive's verbatim unit string. No physical thresholds, no quality flags (issue #1).
    CSA VALIDMIN/VALIDMAX are never used.
-2. **Hampel filter** on each component: window 5 samples (2 each side), outlier if
-   `|x − median| > k · 1.4826 · max(MAD, floor)` with k = 3. Outliers become NaN, never the median.
-   A flagged component drops the whole sample of its quantity group (B, V, Np, T).
-   The window never spans a data gap: each continuous segment is filtered alone (gap = dt > 3 ×
-   cadence, Q5). In a segment of ≥ 5 samples every sample is judged on a full 5-sample window,
-   slid inward at the segment edges (§9 D1), so a step right after a gap is kept and a 1–2-sample
-   excursion is removed wherever it sits; segments of 3–4 samples use the window clipped to the
-   segment; segments of < 3 samples are not filtered and are counted per sample (§9 D2).
-   Chunks are fetched with a 600 s overlap (OMNI 3600 s) so the result does not depend on chunk
-   boundaries. Flagged samples are counted.
+2. **3-point median filter** on each component alone (§9 D6, replaces the Hampel filter): every
+   sample becomes the median of itself and its two neighbours. No sample is removed; a 1-sample
+   excursion is replaced by a neighbour's value, a 2-sample one is kept. The window never spans a
+   data gap: each continuous segment is filtered alone (gap = dt > 3 × cadence, Q5); the first and
+   last samples of a segment are kept unchanged; segments of < 3 samples are not filtered and are
+   counted per sample (`n_unfiltered`, §9 D2). Chunks are fetched with a 600 s overlap so the
+   result does not depend on chunk boundaries.
 3. Quantity groups: **B** (3), **Np** (1), **V** (3), **T** (T∥, T⊥; THEMIS: 3 field-aligned
    diagonal terms).
 4. The filter runs across a sampling-rate change inside a segment (e.g. MMS FGM 8 → 16 Hz: dt only
@@ -64,8 +61,8 @@ Per product, before any averaging:
 
 - Fixed UTC grid of 5 s bins `[t, t + 5 s)`, `t` a multiple of 5 s since the epoch; each bin is
   **labelled at its centre** `t + 2.5 s`. Mean of the valid native samples of each group.
-- Per bin and group: number of native samples used (`n_B`, `n_Np`, `n_V`, `n_T`) and number of
-  Hampel-flagged samples (`flag_B`, …).
+- Per bin and group: number of native samples used (`n_B`, `n_Np`, `n_V`, `n_T`). The
+  `flag_*` columns were dropped with the Hampel filter (§9 D6).
 - A bin is **dropped if any core group is empty** or if it has no position.
 - **Tp** = (T∥ + 2 T⊥)/3 (THEMIS: mean of the 3 field-aligned diagonal terms), in K from the declared units:
   eV × 1.160451812e4 (THEMIS, MMS), MK × 1e6 (CSA). v1 multiplied CSA-origin values by 1.16e4
@@ -87,11 +84,11 @@ Per product, before any averaging:
 
 - No raw store: speasy and its cache are the raw layer. Fetch per month (≤ 1 month), process, write
   Parquet partitioned by (spacecraft, year): `<root>/spacecraft/sc=THA/year=2015/2015-03.parquet`.
-- Columns: `time` (bin centre, UTC), `Bx By Bz Np Vx Vy Vz Tp X Y Z R theta phi`, `n_*`, `flag_*`.
+- Columns: `time` (bin centre, UTC), `Bx By Bz Np Vx Vy Vz Tp X Y Z R theta phi`, `n_*`.
 - One provenance JSON per chunk: a `DATA_VERSION` bumped on behaviour changes, package and library
   versions (speasy, numpy, scipy, spacepy gate the rebuild; package and polars are recorded only), the effective product config, pipeline
-  parameters, CSA `product_last_update`, per-group counts (raw, sanitized out, duplicates, Hampel
-  flagged, unfiltered) and **our checksum of the fetched values** (detects upstream changes on
+  parameters, CSA `product_last_update`, per-group counts (raw, sanitized out, duplicates,
+  unfiltered) and **our checksum of the fetched values** (detects upstream changes on
   re-runs, once speasy's cache revalidates). CDA FILE CDF versions are deferred. A chunk is rebuilt
   unless its output exists with matching provenance. Writes are atomic; a failing month is recorded
   and the run continues.
@@ -102,7 +99,7 @@ Per product, before any averaging:
   speasy ≥ 1.9.1, < 1.10, spacepy ≥ 0.7, < 0.8 (exact versions in `uv.lock`; an upgrade is a
   `DATA_VERSION` bump). pytest, ruff, basedpyright, same settings as `../mango`.
   License GPL-3.0-or-later (PR #2).
-- `science/`: pure functions, no I/O (hampel, binning, temperature, frames, interpolation).
+- `science/`: pure functions, no I/O (median filter, binning, temperature, frames, interpolation).
   `stages/spacecraft.py`: fetch → science → write. `config/`: `pipeline.toml` (all numeric
   parameters), `products.toml` (spacecraft and OMNI → product ids, verbatim units, column names,
   frame, cadence), both in `src/mango_pipeline/data/`. `science/` also holds `positions.py` and `omni.py`;
@@ -110,7 +107,7 @@ Per product, before any averaging:
 - No content-hash store or runner: provenance check per chunk only.
 - Large products are fetched in sub-chunks (`fetch_days` per product, e.g. 1 day for MMS FGM) with an
   overlap margin; each sub-chunk is cleaned and binned before the next, so memory stays bounded.
-- Samples in segments too short for the Hampel window are counted (`n_unfiltered`) in provenance,
+- Samples in segments too short for the median window are counted (`n_unfiltered`) in provenance,
   so a cadence change that defeats the filter is visible.
 - CLI with cyclopts (as `../mango`): `mango-pipeline spacecraft --sc THA --year 2015`.
 - Tests: synthetic unit tests (Hampel: clean step, 2-point transition, 1/2/3-sample excursions,
@@ -149,9 +146,9 @@ Span: 2000-01-01 (v1 start) to the release end; HRO2 covers 1995-01-01 to 2026-0
 |---|---|---|
 | product | `OMNI_HRO_1MIN` | `OMNI_HRO2_1MIN`, same 12 variables |
 | fills | `df[df >= df.max() - 10] = NaN` | `sanitized()` per variable |
-| Hampel | none | same as spacecraft (window 5, k = 3, MAD floor, outliers → NaN, flags counted); gap = dt > 3 min. B and V: the 3 variables are inner-joined on time after sanitize, Hampel runs on the joined rows, a flagged component flags the whole vector minute (counted once per group) |
+| filter | none | **none** (§9 D6: OMNI is already a cleaned product; the Hampel filter planned here was dropped). B and V: the 3 variables are inner-joined on time after sanitize, a minute missing any component is missing for the whole vector |
 | gaps | `interpolate('nearest', limit=5)` (pandas: fills the first 5 missing minutes of every gap, from the left) | every missing minute ≤ 5 min from a valid minute is filled from the nearest one (ties → earlier): gaps ≤ 10 min filled entirely, longer gaps 5 min at each edge (Q6); per-row `filled` flag; B and V filled as vectors. **OMNI only: spacecraft data are never gap-filled.** |
-| order | — | sanitized → Hampel → gap fill → drop a minute still missing any variable |
+| order | — | sanitized → gap fill → drop a minute still missing any variable |
 | V frame | GSE→GSM spacepy | same; B taken as GSM directly (`BX_GSE` = Bx GSM) |
 | cone angle | `arctan(√(By²+Bz²)/Bx)` (±90°, discontinuous at Bx = 0) | `arctan2(√(By²+Bz²), Bx)` ∈ [0°, 180°]; clock `arctan2(By, Bz)` unchanged |
 | storage | 1 min + 5 s nearest copy | **1 min only**, `<root>/omni/year=YYYY/YYYY-MM.parquet` + provenance |
@@ -173,14 +170,14 @@ records of all these products are target-arrival times"),
 
 ## 9. Decisions during implementation (Nicolas, 2026-12-01)
 
-Taken while executing the plan (Tasks 1–9 done; 10–11 not started, 2026-12-02). They override earlier text.
+Taken while executing the plan (Tasks 1–10 done; 11 in progress, 2026-12-02). They override earlier text.
 
-- **D1 — Hampel edges: sliding window.** The clipped 3–4-sample edge window gave wrong results
+- **D1 — Hampel edges: sliding window** (superseded by D6: the Hampel filter is gone). The clipped 3–4-sample edge window gave wrong results
   (segment start `0, 50, 50, 0, 0…`: the good sample 0 flagged, the first 50 kept; `50, 50, 0, 0…`
   kept entirely). Segments of ≥ 2h+1 samples now use a full window shifted inward at the edges;
   3..2h samples keep the clipped window; < 3 are not filtered. Cost: a genuine level change in the
   2 samples next to a gap is flagged, as it already is inside a segment.
-- **D2 — `unfiltered` per sample.** `hampel()` returns a per-sample bool mask instead of a count,
+- **D2 — `unfiltered` per sample** (kept for the median filter). `hampel()` returned a per-sample bool mask instead of a count,
   so `n_unfiltered` is counted after trimming the overlap (a single number per fetched piece made
   it depend on chunking).
 - **D3 — GSE→GSM exact, months in parallel.** spacepy as v1, no interpolated rotation; months run
@@ -194,6 +191,16 @@ Taken while executing the plan (Tasks 1–9 done; 10–11 not started, 2026-12-0
   CSA FGM columns are `Bx, By, Bz` (real call), CSA moments V `x, y, z`.
 - **D5 — `tests/synthetic.py` may import speasy** (it builds SpeasyVariable objects); production
   code imports speasy only in `fetch.py`.
+- **D6 — 3-point median filter instead of Hampel (decided 2026-12-02).** The first
+  real-data run (Task 11, kaa) showed the Hampel filter (window 5, k = 3) removing ordinary
+  fluctuations, not spikes: THA 2015, every month, 9.5–12 % of V and 12.5–15 % of T samples
+  (B 0.8–3.4 %, Np 2–4 %); MMS1 2017-01, V 10.9 %. On a turbulent magnetosheath hour
+  (THA 2015-03-17 17–18 UTC) it removed 16 % of B, V and T samples scattered through the signal.
+  Replaced by a 3-point median on each component before the 5 s means: nothing is removed, a
+  1-sample excursion takes a neighbour's value, a 2-sample one survives. Same gap rule (no window
+  across dt > 3 × cadence), segment edges unchanged, segments < 3 samples unfiltered (counted).
+  OMNI is not filtered at all. The `flag_*` columns, `n_flagged` counts, Hampel parameters and MAD
+  floors (Q5, Q7) are removed. `DATA_VERSION` 2.
 - **CSA and `HTTP_PROXY` (fact, checked):** speasy 1.9.1 disables CSA whenever `HTTP_PROXY` is
   present, even empty (`csa/__init__.py:157`, `is not None`). `speasy_fetch` raises for `csa/`
   products whenever the variable exists.
@@ -204,9 +211,8 @@ Taken while executing the plan (Tasks 1–9 done; 10–11 not started, 2026-12-0
 
 **Still open (asked, not answered):** (a) a failing month deletes the month's previous Parquet
 (implemented; recommended to keep); (b) leave `release_end`, spacecraft start/end and `fetch_days`
-out of the rebuild key (recommended; as is, the next release rebuilds every month); (c) Hampel
-flags ~13 % of B and V samples on one turbulent C1 hour (2005-01-01 00:30–01:30, 438 of 720 bins
-kept) — to decide at Task 11 with plots (k or window are config values).
+out of the rebuild key (recommended; as is, the next release rebuilds every month). (c) The Hampel
+rejection rate: answered by D6.
 
 **Data caveats:** CDAWeb was down (NASA side) on 2026-12-01; the fixtures were recorded on
 2026-12-02. The real data confirmed every THA and OMNI unit and column string, except MMS1 FGM:

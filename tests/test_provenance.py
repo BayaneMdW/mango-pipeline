@@ -58,7 +58,6 @@ def test_content():
         "n_raw": 4,
         "n_sanitized_out": 1,
         "n_duplicates": 0,
-        "n_flagged": 0,
         "n_unfiltered": 0,
     }
     assert prov["t0"] == "2015-03-01T00:00:00Z" and prov["t1"] == "2015-04-01T00:00:00Z"
@@ -82,7 +81,7 @@ def test_gating_changes(tmp_path, change):
     if change == "checksum":
         new = _prov(n_rows=None, checksum="other")
     elif change == "params":
-        new = _prov(n_rows=None, params=dataclasses.replace(load_params(), hampel_k=4.0))
+        new = _prov(n_rows=None, params=dataclasses.replace(load_params(), gap_factor=4.0))
     elif change == "data_version":
         new["data_version"] += 1
     elif change == "gating_version":

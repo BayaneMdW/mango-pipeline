@@ -410,13 +410,6 @@ Beta = ["Beta"]
 Mach_num = ["Mach_num"]
 BSN_x = ["BSN_x"]
 
-# OMNI-only MAD floors (Q7); B, Np, V, T use the floors of pipeline.toml.
-[omni.mad_floor]
-Pressure = 0.01
-Beta = 0.01
-Mach_num = 0.1
-BSN_x = 0.01
-
 [omni.variables.Bx]
 id = "cda/OMNI_HRO2_1MIN/BX_GSE"
 unit = "nT"

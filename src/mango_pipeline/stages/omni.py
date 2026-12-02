@@ -1,14 +1,14 @@
-"""OMNI L1 stage: per month, fetch -> clean -> Hampel -> fill short gaps -> GSM -> cone/clock, 1 min.
+"""OMNI L1 stage: per month, fetch -> clean -> fill short gaps -> GSM -> cone/clock, 1 min.
 
 Output: ``<root>/omni/year=<YYYY>/<YYYY-MM>.parquet`` and ``.json`` (provenance).
 
 Each month ``[t0, t1)`` is fetched over ``[t0 - omni_overlap_s, t1 + omni_overlap_s)``. Per group
 (B and V as 3-variable vectors, the other variables alone): sanitize and dedupe each variable,
-inner-join the group's variables on time (a minute missing any component is absent), Hampel on the
-joined rows (a flagged component flags the whole group minute), place on the dense 1-min grid
-(absent and flagged minutes are missing), fill every missing minute at most ``omni_fill_max_min``
+inner-join the group's variables on time (a minute missing any component is absent), place on the
+dense 1-min grid (absent minutes are missing), fill every missing minute at most ``omni_fill_max_min``
 minutes from a valid one from the nearest (ties -> earlier), trim to ``[t0, t1)``, drop minutes
 still missing any group. Then V GSE -> GSM (B is GSM as given: ``BX_GSE`` = Bx GSM) and the angles.
+OMNI is not filtered (no median, no Hampel): it is already a cleaned product (decided 2026-12-02).
 
 Time tag: OMNI HRO stamps the **start** of the averaged minute, and the time is the arrival time at
 the bow shock nose, not the observation time (https://omniweb.gsfc.nasa.gov/html/HROdocum.html,
@@ -29,10 +29,9 @@ import numpy as np
 import polars as pl
 
 from mango_pipeline.config import GroupConfig, OmniConfig, PipelineParams, load_omni, load_params
-from mango_pipeline.fetch import Fetcher, GroupStats, ProductInfo, load_group, speasy_fetch
+from mango_pipeline.fetch import Fetcher, ProductInfo, load_group, speasy_fetch
 from mango_pipeline.provenance import is_current, make_provenance, write_atomic
 from mango_pipeline.science.frames import gse_to_gsm
-from mango_pipeline.science.hampel import hampel
 from mango_pipeline.science.omni import cone_clock, fill_nearest
 from mango_pipeline.stages.spacecraft import MonthResult, checksum_header
 
@@ -64,10 +63,13 @@ COLUMNS: tuple[str, ...] = ("time", *VALUE_COLUMNS, "cone", "clock", "filled")
 
 
 @dataclass
-class OmniGroupStats(GroupStats):
-    """Spacecraft counts (inside ``[t0, t1)``) plus the minutes missing before and filled after."""
+class OmniGroupStats:
+    """Counts inside ``[t0, t1)``: raw rows, rows cleaned out, then minutes missing and filled."""
 
-    n_missing: int = 0  # minutes of [t0, t1) with no valid (present, unflagged) group row
+    n_raw: int = 0  # rows returned, summed over the group's variables
+    n_sanitized_out: int = 0
+    n_duplicates: int = 0
+    n_missing: int = 0  # minutes of [t0, t1) with no group row (absent or cleaned out)
     n_filled: int = 0  # of those, minutes filled from a neighbour
 
 
@@ -92,12 +94,6 @@ def _group_config(omni: OmniConfig, name: str) -> GroupConfig:
         fetch_days=31,
         kelvin_from=None,
     )
-
-
-def _mad_floor(omni: OmniConfig, params: PipelineParams, name: str) -> float:
-    if name in omni.mad_floor:
-        return omni.mad_floor[name]
-    return params.mad_floor[name]
 
 
 def _check_groups(omni: OmniConfig) -> None:
@@ -131,27 +127,13 @@ def _process_group(
     n_grid = int((tb - ta) // MINUTE)
     grid_vals = np.full((n_grid, ncomp), np.nan)
     valid = np.zeros(n_grid, dtype=bool)
-    inside = (native.time >= t0) & (native.time < t1)
-    n_flagged = n_unfiltered = 0
     if len(native.time):
         offset = native.time - ta
         if (offset % MINUTE != np.timedelta64(0, "ns")).any():
             bad = native.time[offset % MINUTE != np.timedelta64(0, "ns")][0]
             raise ValueError(f"OMNI group {name}: time {bad} is not on a whole minute")
-        res = hampel(
-            native.time,
-            native.values,
-            max_gap=np.timedelta64(round(params.gap_factor * CADENCE_S * 1e9), "ns"),
-            half_window=params.hampel_half_window,
-            k=params.hampel_k,
-            mad_scale=params.mad_scale,
-            mad_floor=_mad_floor(omni, params, name),
-        )
-        n_flagged = int(res.flagged[inside].sum())
-        n_unfiltered = int(res.unfiltered[inside].sum())
-        keep = ~res.flagged
-        k = (offset[keep] // MINUTE).astype(np.int64)
-        grid_vals[k] = native.values[keep]
+        k = (offset // MINUTE).astype(np.int64)
+        grid_vals[k] = native.values
         valid[k] = True
 
     source, was_filled = fill_nearest(valid, max_distance=params.omni_fill_max_min)
@@ -166,8 +148,6 @@ def _process_group(
         n_raw=s.n_raw,
         n_sanitized_out=s.n_sanitized_out,
         n_duplicates=s.n_duplicates,
-        n_flagged=n_flagged,
-        n_unfiltered=n_unfiltered,
         n_missing=int((~valid_in).sum()),
         n_filled=int(was_filled.sum()),
     )
@@ -296,16 +276,15 @@ def _run_month(
     parquet, js = month_paths(params.output_root, month)
     try:
         groups = _process_month(fetch, omni, params, t0, t1)
-        flags = {name: g.stats.n_flagged for name, g in groups.items()}
         prov = _provenance(omni, params, t0, t1, groups, n_rows=None)
         if not force and is_current(js, parquet, prov):
             n_rows = int(json.loads(js.read_text("utf-8"))["n_rows"])
-            return MonthResult(month, "skipped", n_rows, flags)
+            return MonthResult(month, "skipped", n_rows)
         df, reasons = _assemble(omni, t0, t1, groups)  # the slow part (rotation)
         prov["n_rows"] = df.height
         prov["empty_reason"] = reasons or None
         write_atomic(df if df.height else None, prov, parquet, js)
-        return MonthResult(month, "built" if df.height else "empty", df.height, flags)
+        return MonthResult(month, "built" if df.height else "empty", df.height)
     except Exception as exc:
         log.exception("OMNI %s failed", month)
         error = _error_text(exc)
@@ -323,7 +302,7 @@ def _run_month(
             write_atomic(None, prov, parquet, js)
         except Exception as exc2:
             error += f" (provenance not written: {_error_text(exc2)})"
-        return MonthResult(month, "error", 0, {}, error)
+        return MonthResult(month, "error", 0, error)
 
 
 def run_omni(
@@ -354,5 +333,5 @@ def run_omni(
             try:
                 results.append(fut.result())
             except Exception as exc:  # the worker died or the job could not be pickled
-                results.append(MonthResult(month, "error", 0, {}, _error_text(exc)))
+                results.append(MonthResult(month, "error", 0, _error_text(exc)))
     return results

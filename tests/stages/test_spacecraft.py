@@ -13,6 +13,7 @@ from synthetic import FILL, FailingFetcher, RecordedFetcher, SyntheticFetcher, n
 from mango_pipeline import DATA_VERSION
 from mango_pipeline.config import PipelineParams, SpacecraftConfig, load_params, load_spacecraft
 from mango_pipeline.provenance import write_atomic
+from mango_pipeline.science.median import median3
 from mango_pipeline.stages import spacecraft as stage
 from mango_pipeline.stages.spacecraft import (
     COLUMNS,
@@ -29,6 +30,11 @@ S = np.timedelta64(1, "s")
 
 def D(s: str) -> np.datetime64:
     return np.datetime64(s, "ns")
+
+
+def _f(x: Any) -> float:
+    assert x is not None
+    return float(x)
 
 
 def _fake_last_update(product: str) -> str | None:
@@ -139,37 +145,49 @@ def test_c1_grid_and_columns(c1_month, tmp_path):
     back = pl.read_parquet(pq)
     _check_grid_and_columns(back)
     assert_frame_equal(back, df)
-    # 438 of 720 bins: HIA has gaps (618 bins with moments) and C1 is in a turbulent region
-    # (~(7, 7, -9) R_E, B std 6-17 nT), where Hampel flags ~13 % of B and V samples
+    # HIA has gaps: 618 of the 720 bins have moments
     assert prov["n_rows"] == df.height > 400
     b_id = load_spacecraft("C1").groups["B"].products[0].id
     assert prov["products"][b_id]["last_update"] == "2024-05-06T07:08:09"
     assert prov["products"]["ssc/cluster1"]["checksum"]
 
 
-def _raw(recorded_fetch: RecordedFetcher, pid: str) -> tuple[np.ndarray, np.ndarray]:
-    v = recorded_fetch(pid, C1_T0, C1_T1)
+def _raw(recorded_fetch: RecordedFetcher, pid: str, group: str) -> tuple[np.ndarray, np.ndarray]:
+    """Raw samples cleaned (fills, NaN, duplicates) and median-filtered as the stage does.
+
+    Fetched with the stage's overlap, so samples at the hour's edges have the same neighbours.
+    """
+    overlap = np.timedelta64(round(load_params().overlap_s), "s")
+    v = recorded_fetch(pid, C1_T0 - overlap, C1_T1 + overlap)
     assert v is not None
-    return np.asarray(v.time).astype("datetime64[ns]"), np.asarray(v.values, dtype=float)
+    time = np.asarray(v.time).astype("datetime64[ns]")
+    raw = np.asarray(v.values, dtype=float)
+    ok = np.isfinite(raw).all(axis=1) & (np.abs(raw) < 1e30).all(axis=1)
+    time, raw = time[ok], raw[ok]
+    _, first = np.unique(time, return_index=True)
+    time, raw = time[first], raw[first]
+    cadence = load_spacecraft("C1").groups[group].cadence_s
+    gap = np.timedelta64(round(load_params().gap_factor * cadence * 1e9), "ns")
+    return time, median3(time, raw, max_gap=gap).values
 
 
-def _bin_rows(df: pl.DataFrame, time: np.ndarray, n_col: str, flag_col: str):
-    """(row index, raw sample mask) of bins whose raw count equals the used count, none flagged."""
+def _bin_rows(df: pl.DataFrame, time: np.ndarray, n_col: str):
+    """(row index, sample mask) of bins whose sample count equals the count used."""
     centres = df["time"].dt.replace_time_zone(None).to_numpy().astype("datetime64[ns]")
     half = np.timedelta64(2500, "ms")
     for i, c in enumerate(centres):
         mask = (time >= c - half) & (time < c + half)
-        if df[flag_col][i] == 0 and mask.sum() == df[n_col][i]:
+        if mask.sum() == df[n_col][i]:
             yield i, mask
 
 
 def test_c1_rotated_to_gsm(c1_month, recorded_fetch):
     df, _ = c1_month
     b_id = load_spacecraft("C1").groups["B"].products[0].id
-    time, raw = _raw(recorded_fetch, b_id)
+    time, raw = _raw(recorded_fetch, b_id, "B")
     checked = 0
     changed = 0
-    for i, mask in _bin_rows(df, time, "n_B", "flag_B"):
+    for i, mask in _bin_rows(df, time, "n_B"):
         gse = raw[mask].mean(axis=0)
         assert df["Bx"][i] == pytest.approx(gse[0], rel=1e-9, abs=1e-9)
         perp = np.hypot(df["By"][i], df["Bz"][i])
@@ -183,18 +201,18 @@ def test_c1_rotated_to_gsm(c1_month, recorded_fetch):
 def test_tp_exact_from_raw(c1_month, recorded_fetch):
     df, _ = c1_month
     t_ids = [p.id for p in load_spacecraft("C1").groups["T"].products]
-    t_par, par = _raw(recorded_fetch, t_ids[0])
-    t_perp, perp = _raw(recorded_fetch, t_ids[1])
+    t_par, par = _raw(recorded_fetch, t_ids[0], "T")
+    t_perp, perp = _raw(recorded_fetch, t_ids[1], "T")
     assert (t_par == t_perp).all()
     checked = 0
-    for i, mask in _bin_rows(df, t_par, "n_T", "flag_T"):
+    for i, mask in _bin_rows(df, t_par, "n_T"):
         expected = (par[mask, 0].mean() + 2 * perp[mask, 0].mean()) / 3 * 1e6
         assert df["Tp"][i] == pytest.approx(expected, rel=1e-12)
         checked += 1
     assert checked > 300
 
 
-# ---- rows, flags, counts ----
+# ---- rows, median filter, counts ----
 
 
 def test_rows_need_all_groups(synthetic, params):
@@ -210,7 +228,7 @@ def test_rows_need_all_groups(synthetic, params):
     assert prov["n_rows"] == df.height and prov["empty_reason"] is None
 
 
-def test_flag_counts(synthetic, params):
+def test_counts_and_median_filter(synthetic, params):
     b_id = synthetic.ids("B")[0]
     t0, t1 = D("2015-03-01"), D("2015-03-02")
     spike, fill, dup = D("2015-03-01T03:00:00"), D("2015-03-01T04:00:00"), D("2015-03-01T05:00:00")
@@ -221,32 +239,35 @@ def test_flag_counts(synthetic, params):
         duplicates={b_id: [dup]},
     )
     df, prov = build_month(synthetic.sc, params, f, t0, t1)
-    assert df["flag_B"].sum() == 1
-    row = df.filter(df["flag_B"] == 1)
-    assert row["time"].dt.replace_time_zone(None).to_numpy()[0] == spike + np.timedelta64(
-        2500, "ms"
-    )
+    assert not [c for c in df.columns if c.startswith("flag_")]
+    centre = spike + np.timedelta64(2500, "ms")
+    row = df.filter(pl.col("time") == pl.lit(centre).cast(pl.Datetime("ns", "UTC")))
 
     v = f(b_id, t0, t1)
     assert v is not None
     raw_t = np.asarray(v.time)
     good = ~(np.asarray(v.values) == FILL).any(axis=1)
     native = len(np.unique(raw_t[good]))
-    assert int(df["n_B"].sum()) + int(df["flag_B"].sum()) == native == 28799
+    assert int(df["n_B"].sum()) == native == 28799  # every clean sample is used
     assert prov["groups"]["B"] == {
         "n_raw": 28801,
         "n_sanitized_out": 1,
         "n_duplicates": 1,
-        "n_flagged": 1,
         "n_unfiltered": 0,
     }
 
-    # the spiked bin holds the spike and one clean sample 3 s later: its mean is that sample
-    w = clean(b_id, spike, spike + 5 * S)
+    # the spike is replaced by a neighbour's value: the bin mean is that of the median-filtered
+    # samples, and the 1000 nT never reaches it
+    w = f(b_id, spike - 6 * S, spike + 12 * S)
     assert w is not None
-    other = np.asarray(w.values, dtype=float)[1]
-    assert row["n_B"][0] == 1
-    assert [row[c][0] for c in ("Bx", "By", "Bz")] == other.tolist()
+    wt = np.asarray(w.time).astype("datetime64[ns]")
+    filtered = median3(wt, np.asarray(w.values, dtype=float), max_gap=9 * S).values
+    in_bin = (wt >= spike) & (wt < spike + 5 * S)
+    assert row["n_B"][0] == in_bin.sum() == 2
+    assert row["Bx"][0] == pytest.approx(filtered[in_bin, 0].mean(), rel=1e-9)
+    assert abs(row["Bx"][0]) < 100
+    near = clean(b_id, spike - 3 * S, spike + 6 * S)
+    assert near is not None and abs(near.values[1, 0]) < 100  # the clean series has no spike there
 
 
 def test_cadence_change_visible_in_n_unfiltered(synthetic, params):
@@ -330,7 +351,7 @@ def test_two_month_seams_identical(synthetic, params):
             k: v["checksum"] for k, v in p31["products"].items()
         }
         assert p1["groups"] == p31["groups"]
-    assert sum(p["groups"]["B"]["n_flagged"] for _, p in built[1]) >= 1
+    assert all(_f(df["By"].max()) < 100 for df, _ in built[1])  # the 500 nT spike was removed
     # the month seam is invisible too: one build over the whole span gives the same rows
     whole, _ = build_month(with_fetch_days(sc, 1), params, f, sc.start, sc.end)
     assert_frame_equal(pl.concat([df for df, _ in built[1]]), whole, check_exact=True)
@@ -391,7 +412,7 @@ def test_empty_month(synthetic, tmp_path, params):
     pl.DataFrame({"x": [1.0]}).write_parquet(pq)  # an old build
     f = synthetic.fetcher(missing=_all_ids(synthetic.sc))
     (res,) = run_spacecraft("THA", 2015, fetch=f, params=params)
-    assert res == MonthResult("2015-03", "empty", 0, {"B": 0, "Np": 0, "V": 0, "T": 0}, None)
+    assert res == MonthResult("2015-03", "empty", 0, None)
     assert not pq.exists() and js.exists()
     prov = json.loads(js.read_text())
     assert prov["n_rows"] == 0 and prov["error"] is None
@@ -420,7 +441,6 @@ def test_rerun_skips(tmp_path, synthetic, params):
     second = run_spacecraft("THA", 2015, fetch=f, params=params)
     assert [r.status for r in second] == ["skipped", "skipped"]
     assert [r.n_rows for r in second] == [r.n_rows for r in first]
-    assert [r.flags for r in second] == [r.flags for r in first]
     assert _mtimes(*files) == before
     forced = run_spacecraft("THA", 2015, fetch=f, params=params, force=True)
     assert [r.status for r in forced] == ["built", "built"]
@@ -440,7 +460,7 @@ def test_change_rebuilds(change, tmp_path, synthetic, params):
             js, lambda p: p["config"]["groups"]["B"]["products"][0].update(id="cda/OLD/tha_fgs")
         )
     elif change == "param":
-        params = dataclasses.replace(params, hampel_k=3.5)
+        params = dataclasses.replace(params, gap_factor=3.5)
     elif change == "data_version":
         _edit_json(js, lambda p: p.update(data_version=DATA_VERSION - 1))
     elif change == "spacepy_version":
@@ -537,8 +557,8 @@ def test_parallel_months_match_serial(tmp_path, synthetic, params):
     serial = run_spacecraft("THA", 2015, fetch=f, params=params)
     par_params = dataclasses.replace(params, output_root=tmp_path / "par", processes=2)
     parallel = run_spacecraft("THA", 2015, fetch=f, params=par_params)
-    assert [(r.month, r.status, r.n_rows, r.flags) for r in parallel] == [
-        (r.month, r.status, r.n_rows, r.flags) for r in serial
+    assert [(r.month, r.status, r.n_rows) for r in parallel] == [
+        (r.month, r.status, r.n_rows) for r in serial
     ]
     for m in ("2015-02", "2015-04"):
         assert_frame_equal(

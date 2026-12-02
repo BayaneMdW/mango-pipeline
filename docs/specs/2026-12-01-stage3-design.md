@@ -17,7 +17,7 @@ Sections marked **Decided** were agreed with Nicolas. **Default** means taken fr
 ## 2. Retrain, same recipe as v1 (Decided)
 
 v1's saved models (`mymodel*_1T.sav`, 2022-07-16) are **not reused**. Their inputs were cleaned
-differently (physical thresholds and a median filter, where we use Hampel; THEMIS B was `fgs_gsmQ`), and
+differently (physical thresholds and a median filter; we now use a 3-point median, stage 1–2 spec §9 D6; THEMIS B was `fgs_gsmQ`), and
 2022 sklearn pickles may not load. The models are retrained inside the package with v1's recipe, and
 only the input data changes.
 

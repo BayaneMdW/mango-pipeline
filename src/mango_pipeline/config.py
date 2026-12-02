@@ -47,16 +47,11 @@ class OmniConfig:
     product: str
     variables: dict[str, ProductConfig]  # output name -> product
     groups: dict[str, tuple[str, ...]]  # "B": ("Bx", "By", "Bz"), "V": (...), scalars alone
-    mad_floor: dict[str, float]
 
 
 @dataclass(frozen=True)
 class PipelineParams:
     bin_s: int
-    hampel_half_window: int
-    hampel_k: float
-    mad_scale: float
-    mad_floor: dict[str, float]
     gap_factor: float
     overlap_s: float
     omni_overlap_s: float
@@ -88,7 +83,6 @@ def load_params() -> PipelineParams:
     root = os.environ.get("MANGO_PIPELINE_OUTPUT") or raw.pop("output_root")
     raw.pop("output_root", None)
     raw["release_end"] = _ns(raw["release_end"])
-    raw["mad_floor"] = dict(raw["mad_floor"])
     return PipelineParams(output_root=Path(root).expanduser(), **raw)
 
 
@@ -130,7 +124,6 @@ def load_omni() -> OmniConfig:
         product=raw["product"],
         variables={k: _product(v) for k, v in raw["variables"].items()},
         groups={k: tuple(v) for k, v in raw["groups"].items()},
-        mad_floor={k: float(v) for k, v in raw["mad_floor"].items()},
     )
 
 

@@ -18,40 +18,36 @@ def _times(*offsets_s: float) -> np.ndarray:
 def test_bin_is_half_open():
     acc = _acc()
     time = _times(0, 4.999, 5)
-    acc.add(time, np.ones((3, 1)), np.zeros(3, dtype=bool), T0, 5)
+    acc.add(time, np.ones((3, 1)), T0, 5)
     assert acc.n_valid.tolist() == [2, 1, 0, 0]
 
 
-def test_flagged_excluded_and_counted():
+def test_mean_and_count():
     acc = _acc()
     time = _times(0, 1, 2)
-    values = np.array([[1.0], [3.0], [100.0]])
-    acc.add(time, values, np.array([False, False, True]), T0, 5)
-    assert acc.means()[0, 0] == 2.0
-    assert acc.n_valid[0] == 2
-    assert acc.n_flagged[0] == 1
+    values = np.array([[1.0], [3.0], [8.0]])
+    acc.add(time, values, T0, 5)
+    assert acc.means()[0, 0] == 4.0
+    assert acc.n_valid[0] == 3
 
 
 def test_two_adds_equal_one_add():
     time = _times(0, 1, 5, 6, 12)
     values = np.arange(10.0).reshape(5, 2)
-    flagged = np.array([False, True, False, False, True])
     one = _acc(ncomp=2)
-    one.add(time, values, flagged, T0, 5)
+    one.add(time, values, T0, 5)
     two = _acc(ncomp=2)
-    two.add(time[:2], values[:2], flagged[:2], T0, 5)
-    two.add(time[2:], values[2:], flagged[2:], T0, 5)
+    two.add(time[:2], values[:2], T0, 5)
+    two.add(time[2:], values[2:], T0, 5)
     np.testing.assert_array_equal(one.sums, two.sums)
     np.testing.assert_array_equal(one.n_valid, two.n_valid)
-    np.testing.assert_array_equal(one.n_flagged, two.n_flagged)
 
 
 def test_samples_outside_grid_ignored():
     acc = _acc()
     time = _times(-0.001, 0, 19.999, 20)
-    acc.add(time, np.ones((4, 1)), np.array([True, False, False, True]), T0, 5)
+    acc.add(time, np.ones((4, 1)), T0, 5)
     assert acc.n_valid.tolist() == [1, 0, 0, 1]
-    assert acc.n_flagged.tolist() == [0, 0, 0, 0]
 
 
 def test_centre_label():
@@ -63,7 +59,7 @@ def test_centre_label():
 
 def test_empty_bin_nan_zero():
     acc = _acc()
-    acc.add(_times(0), np.array([[2.0]]), np.array([False]), T0, 5)
+    acc.add(_times(0), np.array([[2.0]]), T0, 5)
     means = acc.means()
     assert means[0, 0] == 2.0
     assert np.isnan(means[1:]).all()

@@ -1,9 +1,9 @@
-"""Spacecraft stage: per month, fetch -> clean at native resolution -> 5 s means -> GSM -> positions.
+"""Spacecraft stage: per month, fetch -> clean -> 3-point median -> 5 s means -> GSM -> positions.
 
 Output: ``<root>/spacecraft/sc=<SC>/year=<YYYY>/<YYYY-MM>.parquet`` and ``.json`` (provenance).
 
 Per group, the month is cut into sub-chunks of ``fetch_days`` on day boundaries. Each sub-chunk
-``[a, b)`` is fetched over ``[a - overlap_s, b + overlap_s)``, cleaned and Hampel-filtered as one
+``[a, b)`` is fetched over ``[a - overlap_s, b + overlap_s)``, cleaned and median-filtered as one
 piece, then trimmed to ``[a, b)`` and accumulated into the month's 5 s bins; counts are taken
 inside ``[a, b)`` only. The month divides sums by counts once, so the result does not depend on
 ``fetch_days``.
@@ -14,7 +14,7 @@ import hashlib
 import json
 import logging
 import multiprocessing
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -40,7 +40,7 @@ from mango_pipeline.fetch import (
 from mango_pipeline.provenance import is_current, make_provenance, write_atomic
 from mango_pipeline.science.binning import BinAccumulator, bin_centres, bin_grid
 from mango_pipeline.science.frames import gse_to_gsm
-from mango_pipeline.science.hampel import hampel
+from mango_pipeline.science.median import median3
 from mango_pipeline.science.positions import interpolate_positions, spherical
 from mango_pipeline.science.temperature import tp
 
@@ -61,7 +61,6 @@ COLUMNS: tuple[str, ...] = (
     + tuple(c for g in GROUP_NAMES for c in GROUP_COLUMNS[g])
     + POSITION_COLUMNS
     + tuple(f"n_{g}" for g in GROUP_NAMES)
-    + tuple(f"flag_{g}" for g in GROUP_NAMES)
 )
 
 
@@ -77,7 +76,6 @@ class MonthResult:
     month: str
     status: str  # "built" | "skipped" | "empty" | "error"
     n_rows: int
-    flags: dict[str, int] = field(default_factory=dict)  # Hampel-flagged samples per group
     error: str | None = None
 
 
@@ -184,21 +182,10 @@ def process_group(
         stats = stats + s
         if len(native.time) == 0:
             continue
-        res = hampel(
-            native.time,
-            native.values,
-            max_gap=max_gap,
-            half_window=params.hampel_half_window,
-            k=params.hampel_k,
-            mad_scale=params.mad_scale,
-            mad_floor=params.mad_floor[group.name],
-        )
+        res = median3(native.time, native.values, max_gap=max_gap)
         inside = (native.time >= a) & (native.time < b)
-        flagged = res.flagged[inside]
-        stats = stats + GroupStats(
-            n_flagged=int(flagged.sum()), n_unfiltered=int(res.unfiltered[inside].sum())
-        )
-        acc.add(native.time[inside], native.values[inside], flagged, t0, params.bin_s)
+        stats = stats + GroupStats(n_unfiltered=int(res.unfiltered[inside].sum()))
+        acc.add(native.time[inside], res.values[inside], t0, params.bin_s)
     products = {
         pid: _merge_infos(infos[pid], hashers[pid].hexdigest(), product_last_update(pid))
         for pid in infos
@@ -288,8 +275,7 @@ def _empty_reasons(
             s = pg.stats
             reasons.append(
                 f"group {name}: no valid sample left of {s.n_raw} raw "
-                f"(sanitized out {s.n_sanitized_out}, duplicates {s.n_duplicates}, "
-                f"Hampel-flagged {s.n_flagged})"
+                f"(sanitized out {s.n_sanitized_out}, duplicates {s.n_duplicates})"
             )
     if not reasons and not have_all.any():
         reasons.append("no 5 s bin has all four groups")
@@ -343,8 +329,6 @@ def _assemble(
         cols[c] = pl.Series(c, source, dtype=pl.Float64)
     for g in GROUP_NAMES:
         cols[f"n_{g}"] = pl.Series(f"n_{g}", groups[g].acc.n_valid[idx], dtype=pl.Int64)
-    for g in GROUP_NAMES:
-        cols[f"flag_{g}"] = pl.Series(f"flag_{g}", groups[g].acc.n_flagged[idx], dtype=pl.Int64)
     return pl.DataFrame([cols[c] for c in COLUMNS]), reasons
 
 
@@ -436,16 +420,15 @@ def _run_month(
     parquet, js = month_paths(params.output_root, sc.name, month)
     try:
         groups, pos = _process_month(sc, params, fetch, t0, t1)
-        flags = {g: groups[g].stats.n_flagged for g in GROUP_NAMES}
         prov = _provenance(sc, params, t0, t1, groups, pos, n_rows=None)
         if not force and is_current(js, parquet, prov):
             n_rows = int(json.loads(js.read_text("utf-8"))["n_rows"])
-            return MonthResult(month, "skipped", n_rows, flags)
+            return MonthResult(month, "skipped", n_rows)
         df, reasons = _assemble(sc, params, t0, t1, groups, pos)  # the slow part (rotation)
         prov["n_rows"] = df.height
         prov["empty_reason"] = reasons or None
         write_atomic(df if df.height else None, prov, parquet, js)
-        return MonthResult(month, "built" if df.height else "empty", df.height, flags)
+        return MonthResult(month, "built" if df.height else "empty", df.height)
     except Exception as exc:
         log.exception("%s %s failed", sc.name, month)
         error = _error_text(exc)
@@ -463,7 +446,7 @@ def _run_month(
             write_atomic(None, prov, parquet, js)
         except Exception as exc2:
             error += f" (provenance not written: {_error_text(exc2)})"
-        return MonthResult(month, "error", 0, {}, error)
+        return MonthResult(month, "error", 0, error)
 
 
 def run_spacecraft(
@@ -494,5 +477,5 @@ def run_spacecraft(
             try:
                 results.append(fut.result())
             except Exception as exc:  # the worker died or the job could not be pickled
-                results.append(MonthResult(month, "error", 0, {}, _error_text(exc)))
+                results.append(MonthResult(month, "error", 0, _error_text(exc)))
     return results

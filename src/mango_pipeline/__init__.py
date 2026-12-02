@@ -9,4 +9,5 @@ if "amda" not in _disabled:
 os.environ["SPEASY_CORE_DISABLED_PROVIDERS"] = ",".join(_disabled)
 
 # Bumped on any behaviour change (also on a speasy or spacepy upgrade).
-DATA_VERSION: int = 1
+# 2: 3-point median filter replaces the Hampel filter; OMNI unfiltered (2026-12-02).
+DATA_VERSION: int = 2

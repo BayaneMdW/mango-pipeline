@@ -99,16 +99,15 @@ def test_clean_day_has_every_minute(omni, params):
     assert all(g["n_missing"] == 0 for g in prov["groups"].values())
 
 
-def test_vector_hampel_flags_whole_row(omni, params):
+def test_omni_not_filtered(omni, params):
+    """OMNI is not filtered (2026-12-02): a spike stays as OMNI gives it."""
     t = D("2015-03-01T06:00")
-    base, p0 = _month(omni, params)
+    base, _ = _month(omni, params)
     df, prov = _month(omni, params, spikes={V(omni, "By"): [(t, 0, 1000.0)]})
-    assert prov["groups"]["B"]["n_flagged"] - p0["groups"]["B"]["n_flagged"] == 1
-    assert prov["groups"]["V"]["n_flagged"] == p0["groups"]["V"]["n_flagged"]
-    row, ref = _row(df, t), _row(base, t)
-    assert row["filled"]  # the whole B minute was removed then filled
-    assert row["Bx"] != ref["Bx"]  # Bx comes from the neighbour too, not kept alone
-    assert row["Vx"] == ref["Vx"]
+    row = _row(df, t)
+    assert row["By"] == 1000.0 and not row["filled"]
+    assert row["Bx"] == _row(base, t)["Bx"]
+    assert "n_flagged" not in prov["groups"]["B"]
 
 
 def test_component_missing_drops_group_row(omni, params):
@@ -145,16 +144,6 @@ def test_vector_filled_together(omni, params):
         assert norm == pytest.approx(np.hypot(src["Vy"], src["Vz"]), rel=1e-9)
 
 
-def test_hampel_then_fill(omni, params):
-    t = D("2015-03-01T12:00")
-    base, _ = _month(omni, params)
-    df, _ = _month(omni, params, spikes={V(omni, "Np"): [(t, 0, 500.0)]})
-    row = _row(df, t)
-    assert row["filled"]
-    assert row["Np"] == _row(base, t - MIN)["Np"]  # replaced by the earlier neighbour
-    assert _f(df["Np"].max()) < 100
-
-
 def test_minute_dropped_if_any_missing_after_fill(omni, params):
     a = D("2015-03-01T06:00")
     df, prov = _month(omni, params, gaps={V(omni, "Np"): [(a, a + 12 * MIN)]})
@@ -176,7 +165,7 @@ def test_v_rotated_b_untouched(omni, params):
 
 
 def test_omni_seam_identical(omni, params):
-    """Month split vs one piece: Hampel and fill do not depend on where months are cut."""
+    """Month split vs one piece: the gap fill does not depend on where months are cut."""
     seam = D("2015-03-02")
     defects: dict[str, Any] = {
         "spikes": {V(omni, "Bz"): [(seam - MIN, 0, 900.0)], V(omni, "T"): [(seam, 0, 9e6)]},

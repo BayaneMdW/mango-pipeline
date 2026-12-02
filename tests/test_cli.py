@@ -6,11 +6,11 @@ from mango_pipeline import cli
 from mango_pipeline.stages.spacecraft import MonthResult
 
 RESULTS = [
-    MonthResult("2015-01", "built", 120, {"B": 3, "Np": 0}),
-    MonthResult("2015-02", "skipped", 80, {"B": 1}),
-    MonthResult("2015-03", "empty", 0, {}),
+    MonthResult("2015-01", "built", 120),
+    MonthResult("2015-02", "skipped", 80),
+    MonthResult("2015-03", "empty", 0),
 ]
-ERROR = MonthResult("2015-04", "error", 0, {}, "RuntimeError: archive unreachable")
+ERROR = MonthResult("2015-04", "error", 0, "RuntimeError: archive unreachable")
 
 
 def run(*args: str) -> int:
@@ -40,8 +40,8 @@ def test_spacecraft_lines_and_exit_0(calls, capsys):
     assert calls == [("spacecraft", "THA", 2015, False)]
     out = capsys.readouterr().out.splitlines()
     assert out == [
-        "THA 2015-01 built 120 rows flagged B=3 Np=0",
-        "THA 2015-02 skipped 80 rows flagged B=1",
+        "THA 2015-01 built 120 rows",
+        "THA 2015-02 skipped 80 rows",
         "THA 2015-03 empty 0 rows",
     ]
 

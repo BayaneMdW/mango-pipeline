@@ -63,15 +63,13 @@ class GroupStats:
     n_raw: int = 0
     n_sanitized_out: int = 0
     n_duplicates: int = 0
-    n_flagged: int = 0
-    n_unfiltered: int = 0
+    n_unfiltered: int = 0  # samples in segments too short (< 3) for the median filter
 
     def __add__(self, other: "GroupStats") -> "GroupStats":
         return GroupStats(
             self.n_raw + other.n_raw,
             self.n_sanitized_out + other.n_sanitized_out,
             self.n_duplicates + other.n_duplicates,
-            self.n_flagged + other.n_flagged,
             self.n_unfiltered + other.n_unfiltered,
         )
 

@@ -20,7 +20,7 @@ import polars as pl
 
 from mango_pipeline import DATA_VERSION
 from mango_pipeline.config import PipelineParams, as_dict
-from mango_pipeline.fetch import GroupStats, ProductInfo
+from mango_pipeline.fetch import ProductInfo
 
 # An upgrade of a gating library rebuilds every month; the others are only recorded.
 GATING_LIBRARIES: tuple[str, ...] = ("speasy", "numpy", "scipy", "spacepy")
@@ -52,7 +52,7 @@ def make_provenance(
     t0: np.datetime64,
     t1: np.datetime64,
     products: dict[str, ProductInfo],
-    groups: dict[str, GroupStats],
+    groups: dict[str, Any],  # per group: a stats dataclass (GroupStats, OmniGroupStats)
     n_rows: int | None,
     error: str | None = None,
     empty_reason: list[str] | None = None,

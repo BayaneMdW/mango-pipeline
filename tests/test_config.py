@@ -1,3 +1,4 @@
+import dataclasses
 import json
 import os
 from pathlib import Path
@@ -50,9 +51,11 @@ def test_env_overrides_output_root(monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
     assert load_params().output_root != tmp_path
 
 
-def test_core_mad_floors():
-    floors = load_params().mad_floor
-    assert {k: floors[k] for k in "B Np V T".split()} == {"B": 0.1, "Np": 0.01, "V": 1.0, "T": 1e4}
+def test_no_hampel_settings_left():
+    """The 3-point median filter has no parameter (2026-12-02); only the gap rule remains."""
+    names = {f.name for f in dataclasses.fields(load_params())}
+    assert not {n for n in names if "hampel" in n or "mad" in n}
+    assert load_params().gap_factor == 3.0
 
 
 def test_omni_has_12_variables():

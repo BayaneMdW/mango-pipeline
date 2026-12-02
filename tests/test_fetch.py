@@ -220,9 +220,7 @@ def test_trim_restricts_counts_but_not_series():
 
 
 def test_group_stats_add():
-    assert GroupStats(1, 2, 3, 4, 5) + GroupStats(10, 20, 30, 40, 50) == GroupStats(
-        11, 22, 33, 44, 55
-    )
+    assert GroupStats(1, 2, 3, 4) + GroupStats(10, 20, 30, 40) == GroupStats(11, 22, 33, 44)
 
 
 def test_recorded_c1_group_loads(recorded_fetch, require_recorded):

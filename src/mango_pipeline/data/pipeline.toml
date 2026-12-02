@@ -1,8 +1,6 @@
 # Numeric parameters of the pipeline (spec 2026-10-22-stage1-2-design, global constraints).
 bin_s = 5
-hampel_half_window = 2
-hampel_k = 3.0
-mad_scale = 1.4826
+# A data gap (no median window across it) is dt > gap_factor x the product cadence.
 gap_factor = 3.0
 overlap_s = 600.0
 omni_overlap_s = 3600.0
@@ -16,9 +14,3 @@ release_end = "2026-07-01T00:00"
 processes = 1
 # Overridden by the environment variable MANGO_PIPELINE_OUTPUT.
 output_root = "~/mango-pipeline-output"
-
-[mad_floor]
-B = 0.1
-Np = 0.01
-V = 1.0
-T = 1e4

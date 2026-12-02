@@ -31,8 +31,8 @@ uv run mango-pipeline spacecraft --sc THA --year 2015 --force   # rebuild curren
 Each command builds every month of the year and prints one line per month:
 
 ```
-THA 2015-03 built 412345 rows flagged B=812 Np=40 V=95 T=33
-THA 2015-04 skipped 398210 rows flagged B=790 Np=38 V=91 T=30
+THA 2015-03 built 480073 rows
+THA 2015-04 skipped 472492 rows
 ```
 
 Status is `built`, `skipped` (output already current), `empty` (no row; the JSON says why) or
