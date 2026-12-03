@@ -29,19 +29,17 @@ review per task (`superpowers:subagent-driven-development`). Nothing is merged; 
 
 | Plan task | Status |
 |---|---|
-| 1 Skeleton + config · 2 Hampel · 3 5 s binning · 4 Temperature · 5 GSE→GSM · 6 Positions · 7 speasy boundary + fixtures · 8 Spacecraft stage | **Done and reviewed** |
-| 9 OMNI stage · 10 Command-line tool · 11 First real-data check + PR | **Not started** |
+| 1 Skeleton + config · 2 Hampel (replaced by a 3-point median filter, spec §9 D6) · 3 5 s binning · 4 Temperature · 5 GSE→GSM · 6 Positions · 7 speasy boundary + fixtures · 8 Spacecraft stage | **Done and reviewed** |
+| 9 OMNI stage · 10 Command-line tool · 11 First real-data check | **Done (2026-12-03)**, results in spec §10 |
 
-The last test run (at Task 8) gave 143 passed and 44 skipped. All the skipped tests wait for the CDAWeb fixtures:
-run `tests/fixtures/record.py --only cda` once CDAWeb is back. Only the C1 and SSC fixtures are recorded.
+All fixtures are recorded (CDAWeb included); 211 tests pass. Later changes: joint moments with one `n_mom`
+count (spec §9 D7), joined within 1 ms; `DATA_VERSION` 4.
 
 **Decisions still open** (the implementer's recommendation in brackets):
 1. Should a failed month delete the previously built file for that month? [keep that behaviour]
 2. Should `release_end`, the spacecraft start/end dates and `fetch_days` be left out of the rebuild check? [yes, otherwise
    every new release rebuilds every month]
-3. **Hampel rejects a lot on variable data**: 13% of B and V samples in one C1 hour, with 438 of 720 5 s bins kept.
-   [decide at Task 11 with plots] Worth a close look: k = 3, window 5 and the MAD floor were chosen on
-   2026-10-22 so that real 1–2-sample excursions are removed, and this rate is probably too high for the magnetosheath.
+3. ~~Hampel rejection rate~~: resolved 2026-12-02, Hampel replaced by a 3-point median filter (spec §9 D6).
 
 **Caveats:**
 - The CDAWeb units and column names come from master CDFs, not yet from real data. MMS1 B column names may
@@ -114,7 +112,7 @@ Answers Nicolas gave the implementer during the run (already applied or to apply
 ## 5. Open items
 
 1. Record the CDAWeb fixtures when CDAWeb is back (section 2).
-2. Finish the stage 1+2 plan, then the first real-data check and PR (plan Task 11).
+2. ~~Finish the stage 1+2 plan and Task 11~~: done 2026-12-03 (spec §10); PR #3 ready for review.
 3. Design stages 5–9. Then write plans for stages 3–9.
 4. Cluster CIS modes: fetched by direct CSA download (stage 3 spec §5). The CDAWeb copy (`cis_mode` inside
    `C?_CP_CIS-HIA_HS_{MAG,SW}_IONS_PF`) is not compared yet.
