@@ -149,3 +149,107 @@ def as_dict(cfg: Any) -> dict[str, Any]:
     for key in NON_GATING_PARAMS:
         out.pop(key, None)
     return out
+
+
+# ---- stage 3: region classifiers (data/stage3.toml) ----
+
+LABEL_FORMATS: tuple[str, ...] = ("minute", "minute_noheader", "interval")
+
+
+@dataclass(frozen=True)
+class LabelSource:
+    sc: str
+    file: str  # relative to Stage3Config.labels_dir
+    format: str  # one of LABEL_FORMATS
+    region: str | None = None  # interval files without a `label` column: the region of every row
+
+
+@dataclass(frozen=True)
+class MissionConfig:
+    name: str
+    spacecraft: tuple[str, ...]
+    n_blocks: int
+    split_seed: int
+    gbc: dict[str, Any]
+    labels: tuple[LabelSource, ...]
+    init: str | None = None  # warm start from this mission's frozen model
+    cis_modes_train: tuple[int, ...] | None = None  # Cluster only
+    v1_confusion: tuple[tuple[int, ...], ...] | None = None  # report only
+
+
+@dataclass(frozen=True)
+class Stage3Config:
+    labels_dir: Path
+    features: tuple[str, ...]
+    classes: tuple[str, ...]
+    test_size: float
+    shuffle_seed: int
+    missions: dict[str, MissionConfig]
+
+    def mission_of(self, sc: str) -> MissionConfig:
+        for m in self.missions.values():
+            if sc in m.spacecraft:
+                return m
+        raise KeyError(f"no stage 3 mission classifies {sc!r}")
+
+
+def _mission(name: str, raw: dict[str, Any], classes: tuple[str, ...]) -> MissionConfig:
+    labels: list[LabelSource] = []
+    for src in raw["labels"]:
+        label = LabelSource(**src)
+        if label.format not in LABEL_FORMATS:
+            raise ValueError(f"{name}: label format {label.format!r} not in {LABEL_FORMATS}")
+        if label.region is not None and (label.format != "interval" or label.region not in classes):
+            raise ValueError(
+                f"{name}: region {label.region!r} needs an interval file and one of {classes}"
+            )
+        labels.append(label)
+    if int(raw["n_blocks"]) < 4:
+        raise ValueError(f"{name}: n_blocks must be >= 4")
+    unknown = set(raw["spacecraft"]) - set(SPACECRAFT)
+    if unknown:
+        raise ValueError(f"{name}: unknown spacecraft {sorted(unknown)}")
+    conf = raw.get("v1_confusion")
+    modes = raw.get("cis_modes_train")
+    return MissionConfig(
+        name=name,
+        spacecraft=tuple(raw["spacecraft"]),
+        n_blocks=int(raw["n_blocks"]),
+        split_seed=int(raw["split_seed"]),
+        gbc=dict(raw["gbc"]),
+        labels=tuple(labels),
+        init=raw.get("init"),
+        cis_modes_train=tuple(modes) if modes is not None else None,
+        v1_confusion=tuple(tuple(r) for r in conf) if conf is not None else None,
+    )
+
+
+def stage3_from_dict(raw: dict[str, Any]) -> Stage3Config:
+    """Build and validate a :class:`Stage3Config` (``load_stage3`` reads the shipped file)."""
+    classes = tuple(raw["classes"])
+    missions = {n: _mission(n, m, classes) for n, m in raw["missions"].items()}
+    for m in missions.values():
+        if m.init is not None:
+            if m.init not in missions:
+                raise ValueError(f"{m.name}: init mission {m.init!r} does not exist")
+            if missions[m.init].init is not None:
+                raise ValueError(f"{m.name}: init mission {m.init!r} must not warm-start itself")
+    seen: dict[str, str] = {}
+    for m in missions.values():
+        for sc in m.spacecraft:
+            if sc in seen:
+                raise ValueError(f"{sc} is classified by both {seen[sc]} and {m.name}")
+            seen[sc] = m.name
+    labels_dir = os.environ.get("MANGO_PIPELINE_LABELS") or raw["labels_dir"]
+    return Stage3Config(
+        labels_dir=Path(labels_dir).expanduser(),
+        features=tuple(raw["features"]),
+        classes=classes,
+        test_size=float(raw["test_size"]),
+        shuffle_seed=int(raw["shuffle_seed"]),
+        missions=missions,
+    )
+
+
+def load_stage3() -> Stage3Config:
+    return stage3_from_dict(_read("stage3.toml"))

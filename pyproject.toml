@@ -30,6 +30,7 @@ dependencies = [
     "polars>=1.0",
     "pyarrow>=18.0",
     "cyclopts>=4.10.1",
+    "scikit-learn~=1.9.1",  # models are pickled: retrain on a new minor version (stage 3 spec §7)
 ]
 
 [dependency-groups]

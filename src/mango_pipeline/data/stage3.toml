@@ -1,0 +1,146 @@
+# Stage 3: region classifiers (spec docs/specs/2026-12-01-stage3-design.md, plan 2026-12-03-stage3-plan.md).
+# Settings, label files and v1's numbers read from v1's notebooks on kaa
+# (/home/michotte/These/Classification_regions/1T_*_model_classification_regions*.ipynb) on 2026-12-03.
+
+# Directory holding the hand-label files below (a read-only copy of kaa's label_region/).
+# Overridden by the MANGO_PIPELINE_LABELS environment variable.
+labels_dir = "/home/michotte/These/Classification_regions/label_region"
+
+features = ["Bx", "By", "Bz", "Np", "Vx", "Vy", "Vz", "Tp"]
+classes = ["msp", "msh", "sw"]  # class 0, 1, 2
+test_size = 0.25
+shuffle_seed = 0
+
+# Each mission: spacecraft it classifies; v1's train/test block split (n_blocks per class, split_seed);
+# GradientBoostingClassifier settings (random_state is new: v1 set none); optional warm start
+# (init = another mission's model, sklearn's `init`); label sources in precedence order (a minute
+# already labelled keeps its first label). Formats: "minute" (,time,region), "minute_noheader"
+# (time,region), "interval" (begin,end[,label,reliability]; files without `label` give `region`).
+
+[missions.themis]
+spacecraft = ["THA", "THB", "THC", "THD", "THE"]
+n_blocks = 400
+split_seed = 42
+v1_confusion = [[30730, 268, 2], [128, 21545, 27], [0, 239, 39261]]
+
+[missions.themis.gbc]
+max_depth = 8
+max_features = 8
+learning_rate = 0.025
+min_samples_split = 10
+n_estimators = 1000
+random_state = 0
+
+[[missions.themis.labels]]
+sc = "THB"
+file = "classification_region_GN_and_PPF/regions_thb.csv"
+format = "minute_noheader"
+
+[[missions.themis.labels]]
+sc = "THB"
+file = "classification_region_GN_and_PPF/MSH_event_themisB_2008_2009.csv"
+format = "interval"
+region = "msh"
+
+[[missions.themis.labels]]
+sc = "THB"
+file = "classification_region_GN_and_PPF/MSP_NightSide_2008_2009_THB.csv"
+format = "interval"
+region = "msp"
+
+[[missions.themis.labels]]
+sc = "THB"
+file = "classification_region_GN_and_PPF/SW_event_themisB_2008_2009.csv"
+format = "interval"
+region = "sw"
+
+[[missions.themis.labels]]
+sc = "THA"
+file = "classification_region_GN_and_PPF/regions_tha.csv"
+format = "interval"
+
+[[missions.themis.labels]]
+sc = "THE"
+file = "mylabel/label_THE_2018.csv"
+format = "interval"
+
+[[missions.themis.labels]]
+sc = "THD"
+file = "mylabel/label_THD_2013.csv"
+format = "interval"
+
+[missions.mms]
+spacecraft = ["MMS1"]
+init = "themis"
+n_blocks = 250
+split_seed = 13
+v1_confusion = [[4489, 61, 0], [58, 7086, 6], [0, 23, 902]]
+
+[missions.mms.gbc]
+max_depth = 8
+max_features = 8
+learning_rate = 0.01
+min_samples_split = 25
+n_estimators = 250
+random_state = 0
+
+[[missions.mms.labels]]
+sc = "MMS1"
+file = "mms_region_labels_v2.csv"
+format = "minute"
+
+[[missions.mms.labels]]
+sc = "MMS1"
+file = "mylabel/label_MMS_2016.csv"
+format = "interval"
+
+[missions.cluster]
+spacecraft = ["C1", "C3"]
+init = "themis"
+n_blocks = 250
+split_seed = 42
+# Training minutes: every 5 s point's CIS mode in this set (spec §5, P2).
+cis_modes_train = [5, 6, 8, 9, 10, 11, 12, 13, 14]
+
+[missions.cluster.gbc]
+max_depth = 8
+max_features = 8
+learning_rate = 0.025
+min_samples_split = 25
+n_estimators = 250
+random_state = 0
+
+[[missions.cluster.labels]]
+sc = "C1"
+file = "labels_C1_Gautier_Bayane_and_Ambre.csv"
+format = "minute"
+
+[missions.doublestar]
+spacecraft = ["DS1"]
+init = "themis"
+n_blocks = 200
+split_seed = 42
+v1_confusion = [[5065, 110, 0], [119, 5568, 38], [0, 21, 1204]]
+
+[missions.doublestar.gbc]
+max_depth = 8
+max_features = 8
+learning_rate = 0.01
+min_samples_split = 25
+n_estimators = 250
+random_state = 0
+
+[[missions.doublestar.labels]]
+sc = "DS1"
+file = "classification_region_GN_and_PPF/regions_tc.csv"
+format = "minute_noheader"
+
+[[missions.doublestar.labels]]
+sc = "DS1"
+file = "mylabel/label_DS_2004.csv"
+format = "interval"
+
+[[missions.doublestar.labels]]
+sc = "DS1"
+file = "mylabel/label_DS_2007.csv"
+format = "interval"
