@@ -13,6 +13,7 @@ import hashlib
 import json
 import logging
 import os
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -21,9 +22,16 @@ import joblib
 import numpy as np
 import polars as pl
 
-from mango_pipeline.config import MissionConfig, PipelineParams, Stage3Config
+from mango_pipeline.config import (
+    MissionConfig,
+    PipelineParams,
+    Stage3Config,
+    load_params,
+    load_stage3,
+)
 from mango_pipeline.fetch_cis import Downloader, fetch_cis_modes, http_download, modes_on_bins
-from mango_pipeline.provenance import library_versions
+from mango_pipeline.provenance import library_versions, write_atomic
+from mango_pipeline.science.median import median3
 from mango_pipeline.science.training import (
     accuracy,
     block_split,
@@ -34,7 +42,7 @@ from mango_pipeline.science.training import (
     training_table,
 )
 from mango_pipeline.stages.labels import label_paths, read_label_file
-from mango_pipeline.stages.spacecraft import month_paths
+from mango_pipeline.stages.spacecraft import MonthResult, month_paths
 
 log = logging.getLogger(__name__)
 
@@ -250,3 +258,115 @@ def _lib(name: str) -> str:
     from importlib.metadata import version
 
     return version(name)
+
+
+# ---- classifying months (spec §4, P3–P5) ----
+
+CLASS_MAX_GAP = np.timedelta64(15, "s")  # P4: the class median never spans a gap > 3 bins
+
+
+def class_paths(root: Path, sc: str, month: str) -> tuple[Path, Path]:
+    d = root / "classes" / f"sc={sc}" / f"year={month[:4]}"
+    return d / f"{month}.parquet", d / f"{month}.json"
+
+
+def classify_frame(
+    df5s: pl.DataFrame, model: Any, features: Sequence[str]
+) -> tuple[np.ndarray, np.ndarray]:
+    """``(class u8, probabilities (N, 3) f32)`` of 5 s rows: argmax of ``predict_proba``, then the
+    3-point median on the class that never spans a gap > 15 s (probabilities unfiltered)."""
+    n = df5s.height
+    if n == 0:
+        return np.zeros(0, np.uint8), np.zeros((0, 3), np.float32)
+    X = df5s.select(features).to_numpy().astype(np.float64)
+    proba = np.asarray(model.predict_proba(X), dtype=np.float64)
+    raw = np.argmax(proba, axis=1).astype(float)
+    time = (df5s["time"].dt.convert_time_zone("UTC").dt.replace_time_zone(None).to_numpy()).astype(
+        "datetime64[ns]"
+    )
+    smooth = median3(time, raw[:, None], max_gap=CLASS_MAX_GAP).values[:, 0]
+    return smooth.astype(np.uint8), proba.astype(np.float32)
+
+
+def _class_provenance(sc: str, month: str, frozen: FrozenModel, input_sha: str) -> dict[str, Any]:
+    return {
+        "stage3_version": STAGE3_VERSION,
+        "sc": sc,
+        "month": month,
+        "model": {"mission": frozen.mission, "version": frozen.version, "sha256": frozen.sha256},
+        "input_sha256": input_sha,
+        "versions": library_versions(),
+        "n_rows": None,
+    }
+
+
+def _is_current(js: Path, prov: dict[str, Any]) -> bool:
+    if not js.exists():
+        return False
+    old = json.loads(js.read_text("utf-8"))
+    keys = ("stage3_version", "model", "input_sha256")
+    return old.get("error") is None and all(old.get(k) == prov[k] for k in keys)
+
+
+def classify_month(
+    cfg: Stage3Config,
+    params: PipelineParams,
+    sc: str,
+    month: str,
+    frozen: FrozenModel,
+    force: bool = False,
+    download: Downloader = http_download,
+) -> MonthResult:
+    """Classify one stage 1+2 month; ``empty`` if it has no stage 1+2 file."""
+    src, src_js = month_paths(params.output_root, sc, month)
+    parquet, js = class_paths(params.output_root, sc, month)
+    if not src.exists():
+        return MonthResult(month, "empty", 0)
+    try:
+        prov = _class_provenance(sc, month, frozen, _sha256(src_js) if src_js.exists() else "")
+        if not force and _is_current(js, prov) and parquet.exists():
+            return MonthResult(month, "skipped", int(json.loads(js.read_text("utf-8"))["n_rows"]))
+        df = pl.read_parquet(src, columns=["time", *cfg.features])
+        cls, proba = classify_frame(df, frozen.model, cfg.features)
+        out = pl.DataFrame(
+            {
+                "time": df["time"],
+                "class": pl.Series(cls, dtype=pl.UInt8),
+                "p_msp": proba[:, 0],
+                "p_msh": proba[:, 1],
+                "p_sw": proba[:, 2],
+            }
+        )
+        if cfg.mission_of(sc).cis_modes_train is not None:
+            out = out.with_columns(
+                with_cis_modes(df.select("time"), sc, params, download)["cis_mode"]
+            )
+            modes = out["cis_mode"].to_numpy()
+            prov["cis_missing"] = int((modes == 255).sum())
+        else:
+            out = out.with_columns(pl.lit(None, dtype=pl.UInt8).alias("cis_mode"))
+        prov["n_rows"] = out.height
+        prov["class_counts"] = [int((cls == c).sum()) for c in range(3)]
+        write_atomic(out if out.height else None, prov, parquet, js)
+        return MonthResult(month, "built" if out.height else "empty", out.height)
+    except Exception as exc:
+        log.exception("%s %s classification failed", sc, month)
+        return MonthResult(month, "error", 0, f"{type(exc).__name__}: {exc}")
+
+
+def run_classify(
+    sc: str,
+    year: int,
+    *,
+    months: Sequence[int] | None = None,
+    force: bool = False,
+    params: PipelineParams | None = None,
+    cfg: Stage3Config | None = None,
+) -> list[MonthResult]:
+    """Classify the stage 1+2 months of ``year`` (or only ``months``) with the mission's current
+    model; results in month order."""
+    params = params or load_params()
+    cfg = cfg or load_stage3()
+    frozen = load_current(params, cfg.mission_of(sc).name)
+    ms = sorted(set(months)) if months is not None else list(range(1, 13))
+    return [classify_month(cfg, params, sc, f"{year}-{m:02d}", frozen, force) for m in ms]

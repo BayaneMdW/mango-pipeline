@@ -171,5 +171,35 @@ def train(*, mission: str) -> int:
     return 0
 
 
+@app.command
+def classify(*, sc: str, year: int, month: list[int] | None = None, force: bool = False) -> int:
+    """Classify the 5 s points of one spacecraft for one year (or some months) with its
+    mission's current model: ``class``, ``p_msp``, ``p_msh``, ``p_sw``, ``cis_mode``.
+
+    Parameters
+    ----------
+    sc
+        Spacecraft: THA, THB, THC, THD, THE, C1, C3, MMS1 or DS1.
+    year
+        Year to classify.
+    month
+        Only these months (1–12); repeat the option for several.
+    force
+        Reclassify months whose output is already current.
+    """
+    _setup_logging()
+    if sc not in SPACECRAFT:
+        return _error(f"unknown spacecraft {sc!r}; expected one of {', '.join(SPACECRAFT)}")
+    if month is not None and not all(1 <= m <= 12 for m in month):
+        return _error(f"--month must be in 1..12, got {month}")
+    try:
+        results = classify_stage.run_classify(
+            sc, year, months=month, force=force, params=load_params(), cfg=load_stage3()
+        )
+    except FileNotFoundError as exc:
+        return _error(str(exc))
+    return _report(sc, results)
+
+
 if __name__ == "__main__":
     app()
