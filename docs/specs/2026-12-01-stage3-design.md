@@ -53,12 +53,16 @@ only the input data changes.
   | `source` | the source file the label came from (dictionary-encoded) |
 
   - One row per (`SC`, `time`), sorted by `SC` then `time`; intervals expanded to minutes
-    (`date_range(begin, end, freq='1min').round('1min')`); duplicates removed; precedence as v1 (first
-    source in the configured order wins).
+    (`date_range(begin, end, freq='1min').round('1min')`); duplicates removed. **A minute labelled differently
+    by two sources is removed** (Decided 2026-12-03; v1 kept the first source's label). On the configured
+    sources this removes 29 THB minutes: `regions_thb.csv` vs `MSH_event_themisB_2008_2009.csv` (5 minutes,
+    2008-11-12, MSP vs MSH) and vs `MSP_NightSide_2008_2009_THB.csv` (24 minutes, 2008-11-27, 2008-12-26,
+    2009-04-11, MSH vs MSP). Minutes labelled identically by several sources are kept once (`source` = the
+    first in the configured order).
   - All labels of the configured sources are kept, including minutes without data (THB 2007-03 → 08):
     training simply finds no 1-min mean for them. The file is the label truth, independent of the data.
   - Built by its own command from the raw sources listed in `stage3.toml`; a sidecar JSON records each
-    source's SHA-256, row counts and the conflicts resolved by precedence (minutes labelled differently by
+    source's SHA-256, row counts and the conflicting minutes removed (minutes labelled differently by
     two sources). The raw sources are not read again after that.
   - Report: minutes per mission, spacecraft, class and source; conflicts per source pair.
 
