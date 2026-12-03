@@ -34,9 +34,10 @@ only the input data changes.
 | Cluster | `labels_C1_Gautier_Bayane_and_Ambre.csv` (C1 only) | warm start; max_depth 8, max_features 8, lr 0.025, min_samples_split 25, n_estimators 250 |
 | Double Star | `classification_region_GN_and_PPF/regions_tc.csv`, `mylabel/label_DS_2004.csv`, `mylabel/label_DS_2007.csv` | warm start; max_depth 8, max_features 8, lr 0.01, min_samples_split 25, n_estimators 250 |
 
-- **Train/test split (v1):** per class, cut the labelled minutes (time-sorted) into 400 contiguous
-  blocks and hold out 25% of the blocks (`train_test_split(..., test_size=0.25, random_state=42)`).
-  Then shuffle.
+- **Train/test split (v1, per mission; amended 2026-12-03, §8 P1):** per class, cut the labelled minutes
+  (time-sorted) into N contiguous blocks and hold out 25% of the blocks
+  (`train_test_split(..., test_size=0.25, random_state=seed)`), then shuffle (`random_state=0`):
+  THEMIS N = 400, seed 42; MMS 250, seed 13; Cluster 250, seed 42; Double Star 200, seed 42.
 - **Labels** are copied from kaa and published on Zenodo with the models (global Q5).
 
 ## 3. Training data (Default, as v1)
@@ -46,19 +47,22 @@ only the input data changes.
 - Label minute *t* (labels rounded to the minute) is matched to the mean over [*t*, *t* + 60 s).
 - v1's per-notebook physical thresholds before averaging are **not** applied (stage 2 cleaning replaces
   them; see issue #1).
-- Cluster: only minutes in CIS modes 5, 6, 8–14 (§5).
+- Cluster: only minutes whose **every** 5 s point has a CIS mode in {5, 6, 8–14} (§5, §8 P2; v1 kept a minute
+  if the 1-min **mean** mode was ≥ 5, which can mix modes and admit 7 or 15).
 
 ## 4. Prediction and output (Decided)
 
 - Apply each model to **every 5 s point** (as v1; the model is trained on 1-min means), for region
   selection (stage 4). Stage 6 does not use these 5 s predictions: it applies the same frozen models to
   1-min means, because 5 s classes flicker near boundaries (stage 6 spec §3, 2026-12-02).
-- Output per 5 s point: predicted class, **smoothed with a 3-point median filter on the class** (as v1),
+- Output per 5 s point: predicted class, **smoothed with a 3-point median filter on the class** (as v1;
+  the window never spans a gap > 15 s, segment ends are kept, §8 P4; probabilities are not filtered),
   and the three probabilities `p_msp, p_msh, p_sw`. Region picking and thresholds are left to stage 4,
   so they can change without reclassifying.
 - Model per spacecraft (as v1): THEMIS model → THA–THE; Cluster model → C1 and C3; MMS → MMS1; DS →
   DS1.
-- Cluster: every point is classified whatever the CIS mode. **The CIS mode is stored next to it**, and
+- Cluster: every point is classified whatever the CIS mode. **The CIS mode is stored next to it** (nearest
+  mode sample within ±5 s, else 255 = missing, §8 P3), and
   the mode rules (§5) are applied at stage 4.
 
 ## 5. Cluster CIS modes (Decided)
@@ -89,7 +93,8 @@ inside `C?_CP_CIS-HIA_HS_{MAG,SW}_IONS_PF`. That copy is not compared yet (CDAWe
 Written after each training, per mission:
 1. Held-out test confusion matrix and per-class HSS, next to v1's numbers. For THEMIS, v1 had about 99%
    correct, and the main confusion was MSH ↔ SW.
-2. Agreement with v1's served classification: the fraction of 5 s points in the same region. This is a
+2. Agreement with v1's served classification, only where a v1 file is configured (§8 P6): the fraction
+   of 5 s points in the same region. This is a
    diagnostic only, not a gate.
 3. Plots of a few known crossings: time series with the predicted region shaded.
 
@@ -100,6 +105,25 @@ No automatic acceptance threshold. Nicolas reads the report and decides.
 Models are trained once per release, frozen, versioned and published on Zenodo with the labels. Extending
 the end date reuses the frozen models. Retrain only when the labels, the stage 1–2 cleaning or this
 recipe change, and produce the §6 report each time.
+
+## 8. Amendments from the implementation plan (Decided, 2026-12-03)
+
+Reviewed in the design session against v1's notebooks on kaa (`Classification_regions/1T_*.ipynb`).
+
+- **P1** v1's block split differs per mission (§2): THEMIS 400 blocks, seed 42; MMS 250, seed 13; Cluster
+  (`…_using_status`) 250, seed 42; Double Star 200, seed 42; test 25%, shuffle seed 0 everywhere. Kept as v1.
+- **P2** Cluster training minutes: every 5 s point of the minute in modes {5, 6, 8–14}. Replaces v1's
+  "1-min mean mode ≥ 5", which admits minutes mixing modes (a mean of 4 and 13 passes) and modes 7 and 15.
+- **P3** `cis_mode` of a 5 s point: nearest mode sample within ±5 s, else 255 (missing). Stage 4 treats 255
+  as a failed mode rule (`reject = mode`).
+- **P4** The class median filter does not span a gap > 15 s (3 bins); segment ends unchanged; probabilities
+  unfiltered. Stage 6 applies the same rule at 1 min (gap > 3 min).
+- **P5** Stage 3 writes its own month files `classes/sc=/year=/YYYY-MM.parquet`, with the same rows as the
+  stage 1+2 month, joined on `time` (no copy of the measurements). Column names fixed: `class` (uint8: 0 MSP,
+  1 MSH, 2 SW), `p_msp`, `p_msh`, `p_sw`, `cis_mode` (uint8, Cluster only, null elsewhere).
+- **P6** Agreement with v1's classification is reported only where a v1 file is configured.
+- **Labels before the data:** THB labels of 2007-03 → 08 fall before the THB start date (2007-09-01) and are
+  lost unless those months are built for training only (open, see the design session).
 
 ## Notes
 
