@@ -55,10 +55,10 @@ the extra model choices are hard to validate. `lag` is stored so that users can 
 |---|---|
 | MSH | X_sc, the spacecraft X |
 | MSP, dayside (X_sc > 0) | X_mp = R_mp(θ_sc, φ_sc) · cos θ_sc: the Shue et al. (1998) magnetopause in the spacecraft's direction, with spok `mp_shue1998(theta, phi, Pd=…, Bz=…, coord_sys='spherical')[0]` as v1 stage 4 |
-| MSP, nightside (X_sc ≤ 0) | 0 |
+| MSP, nightside (X_sc ≤ 0) | X_sc, the spacecraft X (amended 2026-12-03, §8; was 0) |
 | SW, or not selected by stage 4 | by the stage 3 predicted `class` (on every row): class MSP → the MSP rule above; class MSH or SW → X_sc (§7) |
 
-The MSP target is continuous at the terminator (cos 90° = 0). θ, φ are the stage 2 position angles
+The MSP target is continuous at the terminator: X_mp = R_mp · cos 90° = 0 = X_sc there. θ, φ are the stage 2 position angles
 (θ from +X, φ around X).
 
 **Two steps:**
@@ -138,9 +138,24 @@ spacecraft across region changes.
 - `lag` and `pairing_fallback` are computed for **every row** with OMNI, by the same two-step algorithm (§3).
 - The target X of a row whose stage 4 `region` is empty (rejected: probability, mode, distance, ARTEMIS) or SW
   comes from the stage 3 predicted `class`, present on every row: class MSP → magnetopause rule (Shue dayside,
-  0 nightside); class MSH or SW → the spacecraft X. A SW point upstream of the nose gets a negative lag
+  X_sc nightside, §8); class MSH or SW → the spacecraft X. A SW point upstream of the nose gets a negative lag
   (later OMNI), as it should.
-- Example: a class-MSP point rejected for probability at X = −15 R_E gets the nightside magnetopause target
-  (X = 0): lag ≈ (13 − 0) · 6378 / 400 ≈ 3.5 min, where the spacecraft target would give ≈ 7.4 min.
+- Example: a class-MSP point rejected for probability at X = −15 R_E gets the nightside MSP target X_sc
+  (§8): lag ≈ (13 + 15) · 6378 / 400 ≈ 7.4 min (it was ≈ 3.5 min with the former target X = 0).
 - The stage 7 boundary models use OMNI at t − lag on every row (stage 7 spec), so `lag` and the model inputs
   of a row always agree.
+
+## 8. Amendment: nightside MSP propagated to the spacecraft X (Decided, 2026-12-03)
+
+- **Change:** the nightside MSP target (X_sc ≤ 0) is the spacecraft X, no longer 0. The solar wind is
+  propagated past the terminator down the tail to the point's own X, as for MSH points. The dayside rule
+  (Shue magnetopause in the spacecraft's direction) is unchanged.
+- **Why:** stopping at X = 0 gave every tail point the solar wind that reached the terminator, whatever its
+  distance behind it: a lobe point at X = −25 R_E got the same lag as one at X = −1 R_E. With X_sc, the
+  lag grows with the distance down the tail (about 16 s per R_E at 400 km/s).
+- **Effect:** nightside MSP lags get longer by |X_sc| · R_E / |Vx| (≈ 4 min at X = −15 R_E,
+  400 km/s). Dayside MSP, MSH and SW are unchanged. The rule applies to every row whose target follows
+  the MSP rule: `region` MSP, and rejected or SW rows of stage 3 `class` MSP (§7).
+- The target stays continuous at the terminator (both rules give 0 there). Pd and Bz still enter only the
+  dayside MSP target.
+
