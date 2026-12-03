@@ -40,6 +40,14 @@ only the input data changes.
   THEMIS N = 400, seed 42; MMS 250, seed 13; Cluster 250, seed 42; Double Star 200, seed 42.
 - **Labels** are copied from kaa and published on Zenodo with the models (global Q5).
 
+- **Warm start is a real warm start (decided by Bayane, 2026-12-03).** MMS, Cluster and Double Star
+  start from the frozen THEMIS model: their trees are added on top of its predictions, so what the
+  THEMIS labels taught is kept. v1 did not do this, although it meant to: sklearn's
+  `GradientBoostingClassifier.fit` refits the `init` estimator on the new data (`self.init_.fit`), so
+  v1's MMS/Cluster/DS models were a THEMIS-settings model retrained on the mission's own labels plus
+  250 trees. Implemented with a wrapper whose `fit` does nothing (`science/training.FrozenInit`);
+  `stage3.toml` `warm_start = "frozen"` (`"v1"` kept for comparison only).
+
 ## 3. Training data (Default, as v1)
 
 - 1-min mean of the cleaned 5 s points present in the minute, with no minimum count, then drop minutes with
