@@ -39,14 +39,16 @@ only the input data changes.
   (`train_test_split(..., test_size=0.25, random_state=seed)`), then shuffle (`random_state=0`):
   THEMIS N = 400, seed 42; MMS 250, seed 13; Cluster 250, seed 42; Double Star 200, seed 42.
 - **Labels** are copied from kaa and published on Zenodo with the models (global Q5).
-- **One clean label file (Decided, 2026-12-03, Bayane).** The 13 source files (mixed formats: minute lists
-  with or without header, intervals with text labels, one-class event lists) are consolidated **once** into a
-  single file, `mango_region_labels.parquet`, which training reads and Zenodo publishes:
+- **One clean label file per model (Decided, 2026-12-03, Bayane).** The 13 source files (mixed formats:
+  minute lists with or without header, intervals with text labels, one-class event lists) are consolidated
+  **once** into one file per mission model, which training reads and Zenodo publishes:
+  `labels_themis.parquet` (THA, THB, THD, THE), `labels_mms.parquet` (MMS1), `labels_cluster.parquet` (C1),
+  `labels_doublestar.parquet` (DS1). Same columns in each:
 
   | Column | Content |
   |---|---|
   | `time` | start of the labelled minute, UTC |
-  | `SC` | spacecraft (THA, THB, THD, THE, C1, MMS1, DS1) |
+  | `SC` | spacecraft of the mission (e.g. THA, THB, THD, THE in the THEMIS file) |
   | `region` | uint8: 0 MSP, 1 MSH, 2 SW |
   | `source` | the source file the label came from (dictionary-encoded) |
 
@@ -58,7 +60,7 @@ only the input data changes.
   - Built by its own command from the raw sources listed in `stage3.toml`; a sidecar JSON records each
     source's SHA-256, row counts and the conflicts resolved by precedence (minutes labelled differently by
     two sources). The raw sources are not read again after that.
-  - Report: minutes per spacecraft, class and source; conflicts per source pair.
+  - Report: minutes per mission, spacecraft, class and source; conflicts per source pair.
 
 - **Warm start is a real warm start (decided by Bayane, 2026-12-03).** MMS, Cluster and Double Star
   start from the frozen THEMIS model: their trees are added on top of its predictions, so what the
