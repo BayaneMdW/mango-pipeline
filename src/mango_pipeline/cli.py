@@ -12,6 +12,7 @@ from collections.abc import Callable
 import cyclopts
 
 from mango_pipeline.config import SPACECRAFT, load_params, load_spacecraft, load_stage3
+from mango_pipeline.stages import classify as classify_stage
 from mango_pipeline.stages import labels as labels_stage
 from mango_pipeline.stages import omni as omni_stage
 from mango_pipeline.stages import spacecraft as spacecraft_stage
@@ -132,6 +133,41 @@ def labels(*, mission: list[str] | None = None, force: bool = False) -> int:
         )
         for sc, n in info["per_sc"].items():
             print(f"  {sc}: {n['total']} minutes  " + "  ".join(f"{c} {n[c]}" for c in cfg.classes))
+    return 0
+
+
+@app.command
+def train(*, mission: str) -> int:
+    """Train one mission's region classifier (themis first; the others start from it) and make
+    it the current model.
+
+    Parameters
+    ----------
+    mission
+        themis, mms, cluster or doublestar.
+    """
+    _setup_logging()
+    cfg, params = load_stage3(), load_params()
+    if mission not in cfg.missions:
+        return _error(f"unknown mission {mission!r}; expected one of {', '.join(cfg.missions)}")
+    try:
+        res = classify_stage.train_mission(cfg, params, mission)
+    except FileNotFoundError as exc:
+        return _error(str(exc))
+    m = res.metadata
+    print(
+        f"{mission} model {res.version}: {m['n_minutes']['with_data']} of "
+        f"{m['n_minutes']['labelled']} labelled minutes have data; "
+        f"train {m['n_train']}, test {m['n_test']}"
+    )
+    print(
+        f"test accuracy {m['test_accuracy']:.4f}, HSS msp/msh/sw "
+        + " ".join(f"{x:.4f}" for x in m["test_hss"])
+    )
+    print(f"test confusion (rows true msp/msh/sw): {m['test_confusion']}")
+    if m["months_missing"]:
+        print(f"labelled months without stage 1+2 data: {m['months_missing']}")
+    print(f"wrote {res.path}")
     return 0
 
 
