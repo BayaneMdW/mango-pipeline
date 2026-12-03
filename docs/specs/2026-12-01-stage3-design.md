@@ -130,8 +130,19 @@ Reviewed in the design session against v1's notebooks on kaa (`Classification_re
   stage 1+2 month, joined on `time` (no copy of the measurements). Column names fixed: `class` (uint8: 0 MSP,
   1 MSH, 2 SW), `p_msp`, `p_msh`, `p_sw`, `cis_mode` (uint8, Cluster only, null elsewhere).
 - **P6** Agreement with v1's classification is reported only where a v1 file is configured.
-- **Labels before the data:** THB labels of 2007-03 → 08 fall before the THB start date (2007-09-01) and are
-  lost unless those months are built for training only (open, see the design session).
+- **THB labels before 2007-09 (Decided, 2026-12-03): left out, as in v1.** `regions_thb.csv` holds 85,889
+  labelled minutes from 2007-03-18 to 2007-08-31 (MSP 44,007, MSH 36,001, SW 5,881). The on-board moments
+  used here (`THB_L2_MOM`) start on 2007-08-10, so only 371 of them (one day, 2007-08-26) have moments;
+  v1's THEMIS data also started 2007-09-01, and its Table 2 counts match the labels without them. The
+  ground ESA moments (`THB_L2_ESA` `peir`, from 2007-03-07) were not adopted: a different product in the
+  commissioning phase could bias the THEMIS model all other missions start from.
+- **Label inventory (2026-12-03):** the configured files already contain Ambre Ghisalberti's labels
+  (`/DATA/ghisalberti/Classification_regions/labels_ambre/C1/C1_region_labels_Ambre.csv` lies 100% inside
+  `labels_C1_Gautier_Bayane_and_Ambre.csv`, 99.9% agreement; `…/MMS/MMS1_region_labels_Ambre.csv` 100%
+  inside `mms_region_labels_v2.csv`, 100% agreement). Unused THB files (`*_NightSide_*`,
+  `regions_night_side_THB.csv`) add little; the `*_bad_proba_event_*` files conflict (30 minutes both MSH
+  and MSP) and stay out. The article's Table 2 Cluster count (148,714) matches `regions_c1.csv` alone, not
+  the 257,500 minutes of the combined file v1's notebook loads.
 
 ## Notes
 
