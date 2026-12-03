@@ -127,9 +127,9 @@ def labels(*, mission: list[str] | None = None, force: bool = False) -> int:
         )
     for path in paths:
         info = labels_stage.read_sidecar(path)
-        n_conf = sum(c["n_minutes"] for c in info["conflicts"])
         print(
-            f"{info['mission']}: {info['n_rows']} minutes, {n_conf} conflicting minutes resolved -> {path}"
+            f"{info['mission']}: {info['n_rows']} minutes, {info['n_removed_conflicts']} removed "
+            f"because sources disagree -> {path}"
         )
         for sc, n in info["per_sc"].items():
             print(f"  {sc}: {n['total']} minutes  " + "  ".join(f"{c} {n[c]}" for c in cfg.classes))

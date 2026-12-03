@@ -2,7 +2,7 @@
 
 ``mango-pipeline labels`` reads the raw hand-label sources listed in ``stage3.toml`` once and writes
 ``<output>/labels/labels_<mission>.parquet`` (themis, mms, cluster, doublestar) with a sidecar JSON
-(source SHA-256s, counts, conflicts resolved by precedence). Each mission's training reads only its
+(source SHA-256s, counts, minutes removed because sources disagree). Each mission's training reads only its
 file (Zenodo publishes them with the models); the raw sources are not read again.
 
 Columns: ``time`` (start of the labelled minute, UTC), ``SC``, ``region`` (uint8: 0 MSP, 1 MSH,
@@ -71,8 +71,10 @@ def build_mission_labels(
         "versions": library_versions(),
         "labels_dir": str(cfg.labels_dir),
         "classes": list(cfg.classes),
-        "rule": "intervals: date_range(begin, end, freq='1min').round('1min'); "
-        "first source in stage3.toml order wins for a (SC, minute)",
+        "rule": "intervals: date_range(begin, end, freq='1min').round('1min'); a (SC, minute) "
+        "labelled identically by several sources is kept once (source = first in stage3.toml "
+        "order); minutes whose labels disagree are removed",
+        "n_removed_conflicts": con.n_removed,
         "n_rows": table.height,
         "per_sc": per_sc,
         "sources": [

@@ -60,21 +60,22 @@ def test_build_and_read(setup):
     assert df.columns == ["time", "SC", "region", "source"]
     assert df.schema["time"] == pl.Datetime("ns", "UTC") and df.schema["region"] == pl.UInt8
     assert df.schema["source"] == pl.Categorical
-    assert df["SC"].to_list() == ["MMS1", "THA", "THA", "THB", "THB", "THB"]  # sorted SC, time
+    assert df["SC"].to_list() == ["MMS1", "THA", "THA", "THB", "THB"]  # sorted SC, time
     assert df["source"].to_list() == [
         "mms.csv",
         "tha.csv",
         "tha.csv",
         "thb.csv",
-        "thb.csv",
         "msh.csv",
     ]
     assert pl.read_parquet(paths[1])["SC"].to_list() == ["MMS1"]
     side = json.loads(label_paths(params, "themis")[1].read_text())
-    assert side["mission"] == "themis" and side["n_rows"] == 5
-    assert side["per_sc"]["THB"] == {"total": 3, "msp": 1, "msh": 2, "sw": 0}
+    assert side["mission"] == "themis" and side["n_rows"] == 4
+    # 13:52 is MSP in thb.csv and MSH in msh.csv: removed
+    assert side["per_sc"]["THB"] == {"total": 2, "msp": 0, "msh": 2, "sw": 0}
+    assert side["n_removed_conflicts"] == 1
     assert side["conflicts"] == [
-        {"sc": "THB", "kept": "thb.csv", "dropped": "msh.csv", "n_minutes": 1}
+        {"sc": "THB", "first": "thb.csv", "second": "msh.csv", "n_minutes": 1}
     ]
     src = {s["file"]: s for s in side["sources"]}
     mms = json.loads(label_paths(params, "mms")[1].read_text())["sources"][0]
@@ -109,7 +110,7 @@ def test_cli(setup, monkeypatch, capsys):
     run = ["labels", "--mission", "themis", "--mission", "mms"]
     assert cli.app(run, result_action="return_value") == 0
     out = capsys.readouterr().out
-    assert "themis: 5 minutes, 1 conflicting minutes resolved" in out
-    assert "  THB: 3 minutes  msp 1  msh 2  sw 0" in out
+    assert "themis: 4 minutes, 1 removed because sources disagree" in out
+    assert "  THB: 2 minutes  msp 0  msh 2  sw 0" in out
     assert cli.app(run, result_action="return_value") == 2  # exists
     assert cli.app([*run, "--force"], result_action="return_value") == 0

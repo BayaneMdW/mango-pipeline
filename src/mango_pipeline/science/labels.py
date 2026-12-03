@@ -8,8 +8,9 @@ v1's rules are kept (notebooks ``1T_*_model_classification_regions*.ipynb`` on k
   ``pd.date_range(begin, end, freq="min").round("1min")``: steps of 1 min from ``begin`` while
   ``<= end``, each rounded to the nearest minute (ties to the even minute, as pandas).
   ``label`` is ``sphere``/``sheath``/``solar wind``; files without it give ``LabelSource.region``.
-- Precedence: sources in config order, rows in file order; a (spacecraft, minute) keeps its first
-  label (v1: ``~isin`` then ``duplicated(keep="first")``).
+- A (spacecraft, minute) labelled identically by several sources is kept once, its source being
+  the first in config order (v1 precedence); a minute whose labels disagree is removed (decided by
+  Bayane 2026-12-03; v1 kept the first label).
 """
 
 from collections.abc import Sequence
@@ -32,7 +33,7 @@ class SourceCount:
     sc: str
     file: str
     n_minutes: int  # minutes the file labels
-    n_kept: int  # minutes kept after precedence
+    n_kept: int  # minutes kept with this file as source (first source of an agreed minute)
     per_class: tuple[int, int, int]  # kept minutes per class
 
 
@@ -93,12 +94,13 @@ def read_source(src: LabelSource, labels_dir: Path, classes: Sequence[str]) -> p
 
 @dataclass(frozen=True)
 class Conflict:
-    """Minutes two sources label differently; ``kept`` wins by precedence (may equal ``dropped``
-    when one file contradicts itself)."""
+    """Minutes that two sources (or two rows of one source) label differently. They are removed
+    from the label table (decided 2026-12-03, spec §2). ``first`` is the earlier source in the
+    configured order."""
 
     sc: str
-    kept: str  # source file whose label is kept
-    dropped: str  # source file whose label is overridden
+    first: str
+    second: str
     n_minutes: int
 
 
@@ -107,13 +109,17 @@ class Consolidated:
     table: pl.DataFrame  # sc, time, region (u8), source (file name); one row per (sc, time)
     counts: list[SourceCount]
     conflicts: list[Conflict]
+    n_removed: int  # (sc, minute) removed because their labels disagree
 
 
 def consolidate(
     sources: Sequence[LabelSource], labels_dir: Path, classes: Sequence[str]
 ) -> Consolidated:
-    """All sources as one table (first label wins), sorted by sc then time, with per-file counts
-    and the conflicts resolved by precedence."""
+    """All sources as one table, sorted by sc then time, with per-file counts.
+
+    A (sc, minute) labelled identically by several sources (or rows) is kept once, with the first
+    source in the configured order; one whose labels disagree is removed, and the disagreements are
+    counted per source pair."""
     frames: list[pl.DataFrame] = []
     for k, src in enumerate(sources):
         df = read_source(src, labels_dir, classes)
@@ -124,20 +130,25 @@ def consolidate(
                 pl.int_range(pl.len(), dtype=pl.UInt64).alias("row"),
             )
         )
-    every = pl.concat(frames).sort("k", "row").with_row_index("i")
-    kept = every.unique(subset=["sc", "time"], keep="first", maintain_order=True)
-    dropped = every.join(kept.select("i"), on="i", how="anti")
-    clash = (
-        dropped.join(kept, on=["sc", "time"], suffix="_kept")
-        .filter(pl.col("region") != pl.col("region_kept"))
-        .unique(subset=["sc", "time", "k", "k_kept"])
-        .group_by("sc", "k_kept", "k")
+    every = pl.concat(frames).sort("k", "row")
+    n_labels = every.group_by("sc", "time").agg(pl.col("region").n_unique().alias("n"))
+    bad = n_labels.filter(pl.col("n") > 1).select("sc", "time")
+    # source pairs of each removed minute: every (source, region) seen there, paired when regions differ
+    seen = every.join(bad, on=["sc", "time"]).unique(subset=["sc", "time", "k", "region"])
+    pairs = (
+        seen.join(seen, on=["sc", "time"], suffix="_2")
+        .filter((pl.col("k") <= pl.col("k_2")) & (pl.col("region") != pl.col("region_2")))
+        .unique(subset=["sc", "time", "k", "k_2"])
+        .group_by("sc", "k", "k_2")
         .len()
-        .sort("sc", "k_kept", "k")
+        .sort("sc", "k", "k_2")
     )
     conflicts = [
-        Conflict(sc, sources[a].file, sources[b].file, int(n)) for sc, a, b, n in clash.iter_rows()
+        Conflict(sc, sources[a].file, sources[b].file, int(n)) for sc, a, b, n in pairs.iter_rows()
     ]
+    kept = every.join(bad, on=["sc", "time"], how="anti").unique(
+        subset=["sc", "time"], keep="first", maintain_order=True
+    )
     counts: list[SourceCount] = []
     for k, src in enumerate(sources):
         mine = kept.filter(pl.col("k") == k)
@@ -157,7 +168,7 @@ def consolidate(
         .select("sc", "time", "region", "source")
         .sort("sc", "time")
     )
-    return Consolidated(table, counts, conflicts)
+    return Consolidated(table, counts, conflicts, bad.height)
 
 
 def load_labels(

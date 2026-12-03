@@ -77,7 +77,7 @@ def test_unknown_label_and_missing_region(tmp_path):
         read_source(LabelSource("THB", e, "minute_noheader"), tmp_path, CLASSES)
 
 
-def test_precedence_first_label_wins(tmp_path):
+def test_disagreeing_minutes_removed(tmp_path):
     base = write(tmp_path, "base.csv", "2008-10-03 13:52:00,0.0\n")
     msh = write(tmp_path, "msh.csv", "begin,end\n2008/10/03 13:51,2008/10/03 13:53\n")
     sw = write(tmp_path, "sw.csv", "begin,end\n2008/10/03 13:53,2008/10/03 13:54\n")
@@ -92,11 +92,12 @@ def test_precedence_first_label_wins(tmp_path):
     ]
     table, counts = load_labels(sources, tmp_path, CLASSES)
     thb = table.filter(table["sc"] == "THB")
-    assert same(thb["time"], [T(f"2008-10-03T13:{m}") for m in (51, 52, 53, 54)])
-    assert thb["region"].to_list() == [1, 0, 1, 2]  # 13:52 keeps base, 13:53 keeps msh
-    assert table.filter(table["sc"] == "THA")["region"].to_list() == [2]
-    assert [(c.n_minutes, c.n_kept) for c in counts] == [(1, 1), (3, 2), (2, 1), (1, 1)]
-    assert counts[1].per_class == (0, 2, 0)
+    # 13:52 MSP (base) vs MSH (msh) and 13:53 MSH (msh) vs SW (sw) disagree: both removed
+    assert same(thb["time"], [T("2008-10-03T13:51"), T("2008-10-03T13:54")])
+    assert thb["region"].to_list() == [1, 2]
+    assert table.filter(table["sc"] == "THA")["region"].to_list() == [2]  # never collides
+    assert [(c.n_minutes, c.n_kept) for c in counts] == [(1, 0), (3, 1), (2, 1), (1, 1)]
+    assert counts[1].per_class == (0, 1, 0)
 
 
 def test_duplicates_inside_one_file(tmp_path):
@@ -107,7 +108,7 @@ def test_duplicates_inside_one_file(tmp_path):
         "1,2013-01-08 16:57,2013-01-08 16:58,sphere\n",
     )
     table, _ = load_labels([LabelSource("THD", f, "interval")], tmp_path, CLASSES)
-    assert table["region"].to_list() == [1, 1, 0]  # 16:57 keeps the first row's label
+    assert table["region"].to_list() == [1, 0]  # 16:57 is labelled both ways: removed
 
 
 def test_consolidate_conflicts_and_source(tmp_path):
@@ -121,6 +122,8 @@ def test_consolidate_conflicts_and_source(tmp_path):
     ]
     c = consolidate(sources, tmp_path, CLASSES)
     assert c.table.columns == ["sc", "time", "region", "source"]
-    assert c.table["source"].to_list() == ["base.csv", "base.csv", "msh.csv"]
-    # 13:52 labelled MSP by base and MSH by msh: one conflict; 13:53 agrees (MSH): none
-    assert [(x.kept, x.dropped, x.n_minutes) for x in c.conflicts] == [("base.csv", "msh.csv", 1)]
+    assert c.table["source"].to_list() == ["base.csv", "msh.csv"]
+    assert c.table["region"].to_list() == [1, 1]
+    # 13:52 labelled MSP by base and MSH by msh: removed; 13:53 agrees (MSH): kept once, from base
+    assert [(x.first, x.second, x.n_minutes) for x in c.conflicts] == [("base.csv", "msh.csv", 1)]
+    assert c.n_removed == 1
