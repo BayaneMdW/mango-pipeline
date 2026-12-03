@@ -136,6 +136,19 @@ group 30° at 10°, 37° at 12.5°).
   when the crossings, the stage 1–5 inputs or this recipe change. More data (2021–2026) adds crossings,
   notably for MMS1 (about 3,600 MP crossings in v1).
 
+## 9. Amendment: error as a function of θ (Decided, 2026-12-03)
+
+Needed by stage 8's clipping margins (stage 8 spec §5).
+
+- After the 50 grouped splits, a **10-fold grouped cross-validation** (same groups, recipe and seeds) gives
+  every crossing an out-of-fold prediction.
+- Per boundary, the RMSE in 10° θ bins (≥ 30 crossings) is fitted with **RMSE(θ) = a + b · (1 − cos θ)**
+  (weighted by a group bootstrap of each bin). a, b and their uncertainties are stored in the served
+  model's metadata and shown in the training report with the binned RMSE and bias.
+- First estimate on v1's crossings: MP a = 0.52 ± 0.01, b = 0.43 ± 0.02 R_E (overall RMSE 0.77); BS
+  a = 0.64 ± 0.02, b = 0.70 ± 0.05 R_E (overall 0.99). Reduced χ² 2–3; the BS error beyond 90° exceeds the
+  fit.
+
 ## Notes
 
 - spacepy 0.7's IGRF coefficients end on 2025-01-01; later times use the 2025 dipole (warning). This affects
