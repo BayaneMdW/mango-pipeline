@@ -235,3 +235,25 @@ its unit is `nT`, not the master CDF's `nT (all flags)` (fixed). The recorded MM
 fast survey.
 DS1 HIA: a fresh CSA request returns nothing (speasy#413), but the SciQLop cache returns data for
 2005-01-01 (881 samples), which masks the bug.
+
+## 10. Task 11 validation on real data (2026-12-03, kaa, commit e0d7913, DATA_VERSION 4)
+
+Built with the CLI on kaa (`~/MANGO_pipeline`), compared with the v1 datasets (read only).
+
+| Data | Rows | v1 rows | Parquet |
+|---|---|---|---|
+| THA 2015, 12 months | 6,193,565 (92–99.6% of 5 s bins per month) | 6,193,567 (Nov 2024 rebuild, `THA_data_20070901_20241117.pkl`) | 591 MB |
+| MMS1 2017-01 | 305,761 (57.1%: fast survey only) | 305,761 (rows without NaN, `MMS1_data_GSM_5S_2015_2021.pkl`) | 28 MB |
+| OMNI 2015, 1 min | 468,822 (80–97% of minutes) | 461,825 (rows without NaN, `OMNI_data_1T_2000_2021.pkl`) | 26 MB |
+
+- THA equals the 2024 rebuild month by month in 10 of 12 months; March and June are one row short.
+  MMS1 equals v1. OMNI has 1.5% more rows than v1 from the nearest-minute fill (§8).
+- Cleaning losses are small: B sanitized out < 0.01%, moments 0.01–0.45% per month; 0–46
+  duplicate times per month; segments too short for the median filter < 0.03%.
+- Size: about 95 bytes per 5 s row, so about 600 MB per spacecraft-year at full coverage.
+- Time: OMNI one year 7 min with 12 processes (74 min sequential); a THA month takes minutes
+  when fetched, seconds from the speasy cache.
+- Plots (one THA day, one MMS1 day, one THA magnetopause crossing with native samples, median
+  filter and 5 s means) in `~/MANGO_pipeline/analysis/` on kaa: continuous, the filter removes
+  isolated spikes (e.g. one 1,000 cm⁻³ density sample) and keeps the boundary jumps.
+- Found and fixed during the run: the exact moment join (D7, join tolerance).
