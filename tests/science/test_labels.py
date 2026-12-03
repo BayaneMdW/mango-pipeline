@@ -108,3 +108,19 @@ def test_duplicates_inside_one_file(tmp_path):
     )
     table, _ = load_labels([LabelSource("THD", f, "interval")], tmp_path, CLASSES)
     assert table["region"].to_list() == [1, 1, 0]  # 16:57 keeps the first row's label
+
+
+def test_consolidate_conflicts_and_source(tmp_path):
+    from mango_pipeline.science.labels import consolidate
+
+    base = write(tmp_path, "base.csv", "2008-10-03 13:52:00,0.0\n2008-10-03 13:53:00,1.0\n")
+    msh = write(tmp_path, "msh.csv", "begin,end\n2008/10/03 13:52,2008/10/03 13:54\n")
+    sources = [
+        LabelSource("THB", base, "minute_noheader"),
+        LabelSource("THB", msh, "interval", region="msh"),
+    ]
+    c = consolidate(sources, tmp_path, CLASSES)
+    assert c.table.columns == ["sc", "time", "region", "source"]
+    assert c.table["source"].to_list() == ["base.csv", "base.csv", "msh.csv"]
+    # 13:52 labelled MSP by base and MSH by msh: one conflict; 13:53 agrees (MSH): none
+    assert [(x.kept, x.dropped, x.n_minutes) for x in c.conflicts] == [("base.csv", "msh.csv", 1)]

@@ -11,7 +11,8 @@ from collections.abc import Callable
 
 import cyclopts
 
-from mango_pipeline.config import SPACECRAFT, load_spacecraft
+from mango_pipeline.config import SPACECRAFT, load_params, load_spacecraft, load_stage3
+from mango_pipeline.stages import labels as labels_stage
 from mango_pipeline.stages import omni as omni_stage
 from mango_pipeline.stages import spacecraft as spacecraft_stage
 from mango_pipeline.stages.spacecraft import MonthResult
@@ -99,6 +100,39 @@ def omni(*, year: int, force: bool = False) -> int:
     """
     _setup_logging()
     return _report("OMNI", _runner_omni()(year, force=force))
+
+
+@app.command
+def labels(*, mission: list[str] | None = None, force: bool = False) -> int:
+    """Build the clean label files ``<output>/labels/labels_<mission>.parquet`` from the raw label
+    sources in ``stage3.toml`` (each mission's training reads only its file).
+
+    Parameters
+    ----------
+    mission
+        Only these missions (themis, mms, cluster, doublestar); repeat the option for several.
+    force
+        Rebuild files that exist (models trained on an old file keep its checksum).
+    """
+    _setup_logging()
+    cfg, params = load_stage3(), load_params()
+    try:
+        paths = labels_stage.build_label_files(cfg, params, force=force, missions=mission)
+    except (FileExistsError, KeyError) as exc:
+        return _error(str(exc))
+    except FileNotFoundError as exc:
+        return _error(
+            f"label source missing: {exc} (labels_dir {cfg.labels_dir}, MANGO_PIPELINE_LABELS)"
+        )
+    for path in paths:
+        info = labels_stage.read_sidecar(path)
+        n_conf = sum(c["n_minutes"] for c in info["conflicts"])
+        print(
+            f"{info['mission']}: {info['n_rows']} minutes, {n_conf} conflicting minutes resolved -> {path}"
+        )
+        for sc, n in info["per_sc"].items():
+            print(f"  {sc}: {n['total']} minutes  " + "  ".join(f"{c} {n[c]}" for c in cfg.classes))
+    return 0
 
 
 if __name__ == "__main__":

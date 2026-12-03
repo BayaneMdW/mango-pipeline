@@ -91,26 +91,56 @@ def read_source(src: LabelSource, labels_dir: Path, classes: Sequence[str]) -> p
     return pl.DataFrame({"time": time, "region": region})
 
 
-def load_labels(
+@dataclass(frozen=True)
+class Conflict:
+    """Minutes two sources label differently; ``kept`` wins by precedence (may equal ``dropped``
+    when one file contradicts itself)."""
+
+    sc: str
+    kept: str  # source file whose label is kept
+    dropped: str  # source file whose label is overridden
+    n_minutes: int
+
+
+@dataclass(frozen=True)
+class Consolidated:
+    table: pl.DataFrame  # sc, time, region (u8), source (file name); one row per (sc, time)
+    counts: list[SourceCount]
+    conflicts: list[Conflict]
+
+
+def consolidate(
     sources: Sequence[LabelSource], labels_dir: Path, classes: Sequence[str]
-) -> tuple[pl.DataFrame, list[SourceCount]]:
-    """All sources as one table ``sc, time, region`` (first label wins), sorted by sc then time,
-    with per-file counts."""
+) -> Consolidated:
+    """All sources as one table (first label wins), sorted by sc then time, with per-file counts
+    and the conflicts resolved by precedence."""
     frames: list[pl.DataFrame] = []
     for k, src in enumerate(sources):
         df = read_source(src, labels_dir, classes)
         frames.append(
             df.with_columns(
                 pl.lit(src.sc).alias("sc"),
-                pl.lit(k, dtype=pl.UInt32).alias("source"),
+                pl.lit(k, dtype=pl.UInt32).alias("k"),
                 pl.int_range(pl.len(), dtype=pl.UInt64).alias("row"),
             )
         )
-    every = pl.concat(frames).sort("source", "row")
+    every = pl.concat(frames).sort("k", "row").with_row_index("i")
     kept = every.unique(subset=["sc", "time"], keep="first", maintain_order=True)
+    dropped = every.join(kept.select("i"), on="i", how="anti")
+    clash = (
+        dropped.join(kept, on=["sc", "time"], suffix="_kept")
+        .filter(pl.col("region") != pl.col("region_kept"))
+        .unique(subset=["sc", "time", "k", "k_kept"])
+        .group_by("sc", "k_kept", "k")
+        .len()
+        .sort("sc", "k_kept", "k")
+    )
+    conflicts = [
+        Conflict(sc, sources[a].file, sources[b].file, int(n)) for sc, a, b, n in clash.iter_rows()
+    ]
     counts: list[SourceCount] = []
     for k, src in enumerate(sources):
-        mine = kept.filter(pl.col("source") == k)
+        mine = kept.filter(pl.col("k") == k)
         per = tuple(int((mine["region"] == c).sum()) for c in range(3))
         counts.append(
             SourceCount(
@@ -121,5 +151,18 @@ def load_labels(
                 per_class=(per[0], per[1], per[2]),
             )
         )
-    table = kept.select("sc", "time", "region").sort("sc", "time")
-    return table, counts
+    names = {k: Path(src.file).name for k, src in enumerate(sources)}
+    table = (
+        kept.with_columns(pl.col("k").replace_strict(names, return_dtype=pl.String).alias("source"))
+        .select("sc", "time", "region", "source")
+        .sort("sc", "time")
+    )
+    return Consolidated(table, counts, conflicts)
+
+
+def load_labels(
+    sources: Sequence[LabelSource], labels_dir: Path, classes: Sequence[str]
+) -> tuple[pl.DataFrame, list[SourceCount]]:
+    """``consolidate`` without the conflicts and source column (``sc, time, region``)."""
+    c = consolidate(sources, labels_dir, classes)
+    return c.table.select("sc", "time", "region"), c.counts
