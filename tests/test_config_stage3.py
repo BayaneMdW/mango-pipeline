@@ -16,6 +16,7 @@ def _raw() -> dict[str, Any]:
 
 def test_shipped_config():
     cfg = load_stage3()
+    assert cfg.warm_start == "frozen"
     assert list(cfg.missions) == ["themis", "mms", "cluster", "doublestar"]
     assert cfg.features == ("Bx", "By", "Bz", "Np", "Vx", "Vy", "Vz", "Tp")
     th, mms = cfg.missions["themis"], cfg.missions["mms"]
@@ -54,6 +55,7 @@ def _broken(path: list[Any], value: Any) -> dict[str, Any]:
         (["missions", "mms", "init"], "geotail", "does not exist"),
         (["missions", "themis", "init"], "mms", "must not warm-start"),
         (["missions", "mms", "spacecraft"], ["MMS1", "THA"], "both"),
+        (["warm_start"], "warm", "warm_start"),
     ],
 )
 def test_validation(path, value, match):

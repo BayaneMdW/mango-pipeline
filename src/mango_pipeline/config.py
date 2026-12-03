@@ -184,6 +184,7 @@ class Stage3Config:
     classes: tuple[str, ...]
     test_size: float
     shuffle_seed: int
+    warm_start: str  # "frozen" or "v1" (science.training.WARM_START_MODES)
     missions: dict[str, MissionConfig]
 
     def mission_of(self, sc: str) -> MissionConfig:
@@ -224,6 +225,12 @@ def _mission(name: str, raw: dict[str, Any], classes: tuple[str, ...]) -> Missio
     )
 
 
+def _warm_start(value: str) -> str:
+    if value not in ("frozen", "v1"):
+        raise ValueError(f"warm_start {value!r} must be 'frozen' or 'v1'")
+    return value
+
+
 def stage3_from_dict(raw: dict[str, Any]) -> Stage3Config:
     """Build and validate a :class:`Stage3Config` (``load_stage3`` reads the shipped file)."""
     classes = tuple(raw["classes"])
@@ -247,6 +254,7 @@ def stage3_from_dict(raw: dict[str, Any]) -> Stage3Config:
         classes=classes,
         test_size=float(raw["test_size"]),
         shuffle_seed=int(raw["shuffle_seed"]),
+        warm_start=_warm_start(raw["warm_start"]),
         missions=missions,
     )
 

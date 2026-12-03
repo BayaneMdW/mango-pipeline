@@ -11,6 +11,12 @@ classes = ["msp", "msh", "sw"]  # class 0, 1, 2
 test_size = 0.25
 shuffle_seed = 0
 
+# Missions with `init` start from that mission's frozen model. "frozen": the new trees start from
+# its predictions (spec §2 intent). "v1": what v1 actually did; sklearn refits the `init` estimator,
+# so the THEMIS-settings model is retrained on this mission's data and the THEMIS labels are unused
+# (sklearn/ensemble/_gb.py `self.init_.fit`). To be decided with the design panel, 2026-12-03.
+warm_start = "frozen"
+
 # Each mission: spacecraft it classifies; v1's train/test block split (n_blocks per class, split_seed);
 # GradientBoostingClassifier settings (random_state is new: v1 set none); optional warm start
 # (init = another mission's model, sklearn's `init`); label sources in precedence order (a minute
