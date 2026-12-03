@@ -497,6 +497,10 @@ def test_months_clipped():
     assert [m for m, _, _ in last] == [f"2020-{m:02d}" for m in range(1, 7)]
     assert last[-1][2] == D("2020-06-18")
     assert month_spans(c1, 2021) == []
+    assert [m for m, _, _ in month_spans(c1, 2005, [11, 3, 3])] == ["2005-03", "2005-11"]
+    assert month_spans(c1, 2001, [1])[0][1] == D("2001-01-11")  # still clipped to the start
+    with pytest.raises(ValueError, match="1..12"):
+        month_spans(c1, 2005, [0])
 
 
 def test_empty_month(synthetic, tmp_path, params):

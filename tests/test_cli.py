@@ -21,8 +21,10 @@ def run(*args: str) -> int:
 def calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, ...]]:
     seen: list[tuple[Any, ...]] = []
 
-    def fake_sc(name: str, year: int, *, force: bool = False) -> list[MonthResult]:
-        seen.append(("spacecraft", name, year, force))
+    def fake_sc(
+        name: str, year: int, *, force: bool = False, months: list[int] | None = None
+    ) -> list[MonthResult]:
+        seen.append(("spacecraft", name, year, force) + ((months,) if months else ()))
         return list(RESULTS)
 
     def fake_omni(year: int, *, force: bool = False) -> list[MonthResult]:
@@ -44,6 +46,17 @@ def test_spacecraft_lines_and_exit_0(calls, capsys):
         "THA 2015-02 skipped 80 rows",
         "THA 2015-03 empty 0 rows",
     ]
+
+
+def test_spacecraft_some_months(calls):
+    assert run("spacecraft", "--sc", "THA", "--year", "2015", "--month", "3", "--month", "11") == 0
+    assert calls == [("spacecraft", "THA", 2015, False, [3, 11])]
+
+
+def test_spacecraft_bad_month(calls, capsys):
+    assert run("spacecraft", "--sc", "THA", "--year", "2015", "--month", "13") == 2
+    assert calls == []
+    assert "1..12" in capsys.readouterr().err
 
 
 def test_omni_lines_and_force(calls, capsys):

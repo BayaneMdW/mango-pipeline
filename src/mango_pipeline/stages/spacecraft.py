@@ -14,6 +14,7 @@ import hashlib
 import json
 import logging
 import multiprocessing
+from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -457,10 +458,15 @@ def build_month(
 # ---- months and runs ----
 
 
-def month_spans(sc: SpacecraftConfig, year: int) -> list[tuple[str, np.datetime64, np.datetime64]]:
-    """``(YYYY-MM, t0, t1)`` of each month of ``year``, clipped to ``[sc.start, sc.end)``."""
+def month_spans(
+    sc: SpacecraftConfig, year: int, months: Collection[int] | None = None
+) -> list[tuple[str, np.datetime64, np.datetime64]]:
+    """``(YYYY-MM, t0, t1)`` of each month of ``year`` (or only ``months``, 1–12), clipped to
+    ``[sc.start, sc.end)``."""
     out: list[tuple[str, np.datetime64, np.datetime64]] = []
-    for m in range(1, 13):
+    for m in sorted(set(months)) if months is not None else range(1, 13):
+        if not 1 <= m <= 12:
+            raise ValueError(f"month {m} is not in 1..12")
         month = np.datetime64(f"{year}-{m:02d}", "M")
         a = max(month.astype(_NS), sc.start)
         b = min((month + np.timedelta64(1, "M")).astype(_NS), sc.end)
@@ -528,16 +534,18 @@ def run_spacecraft(
     fetch: Fetcher = speasy_fetch,
     params: PipelineParams | None = None,
     force: bool = False,
+    months: Collection[int] | None = None,
 ) -> list[MonthResult]:
-    """Build every month of ``year`` for spacecraft ``name``; results in month order.
+    """Build every month of ``year`` (or only ``months``) for spacecraft ``name``; results in
+    month order.
 
     ``params.processes`` > 1 runs months in parallel worker processes (spawned, so ``fetch`` must
     be picklable). A failing month is recorded as "error" and the others still run.
     """
     params = params or load_params()
     sc = load_spacecraft(name)
-    months = month_spans(sc, year)
-    jobs = [(sc, params, fetch, m, a, b, force) for m, a, b in months]
+    spans = month_spans(sc, year, months)
+    jobs = [(sc, params, fetch, m, a, b, force) for m, a, b in spans]
     if params.processes <= 1 or len(jobs) <= 1:
         return [_run_month(*job) for job in jobs]
     results: list[MonthResult] = []
@@ -545,7 +553,7 @@ def run_spacecraft(
     workers = min(params.processes, len(jobs))
     with cf.ProcessPoolExecutor(max_workers=workers, mp_context=ctx) as pool:
         futures = [pool.submit(_run_month, *job) for job in jobs]
-        for (month, _, _), fut in zip(months, futures, strict=True):
+        for (month, _, _), fut in zip(spans, futures, strict=True):
             try:
                 results.append(fut.result())
             except Exception as exc:  # the worker died or the job could not be pickled

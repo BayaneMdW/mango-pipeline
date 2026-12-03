@@ -57,8 +57,8 @@ def _runner_omni() -> Callable[..., list[MonthResult]]:
 
 
 @app.command
-def spacecraft(*, sc: str, year: int, force: bool = False) -> int:
-    """Build the 5 s data of one spacecraft for every month of one year.
+def spacecraft(*, sc: str, year: int, month: list[int] | None = None, force: bool = False) -> int:
+    """Build the 5 s data of one spacecraft for every month of one year (or only some months).
 
     Parameters
     ----------
@@ -66,10 +66,14 @@ def spacecraft(*, sc: str, year: int, force: bool = False) -> int:
         Spacecraft: THA, THB, THC, THD, THE, C1, C3, MMS1 or DS1.
     year
         Year to build.
+    month
+        Only these months (1–12); repeat the option for several: ``--month 3 --month 4``.
     force
         Rebuild months whose output is already current.
     """
     _setup_logging()
+    if month is not None and not all(1 <= m <= 12 for m in month):
+        return _error(f"--month must be in 1..12, got {month}")
     if sc not in SPACECRAFT:
         return _error(f"unknown spacecraft {sc!r}; expected one of {', '.join(SPACECRAFT)}")
     cfg = load_spacecraft(sc)
@@ -79,7 +83,7 @@ def spacecraft(*, sc: str, year: int, force: bool = False) -> int:
             f"{sc} needs the CSA provider, which speasy disables whenever HTTP_PROXY is set "
             "(even empty). Unset HTTP_PROXY and retry."
         )
-    return _report(sc, _runner_spacecraft()(sc, year, force=force))
+    return _report(sc, _runner_spacecraft()(sc, year, force=force, months=month))
 
 
 @app.command
