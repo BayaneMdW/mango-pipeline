@@ -58,7 +58,8 @@ only the input data changes.
     sources this removes 29 THB minutes: `regions_thb.csv` vs `MSH_event_themisB_2008_2009.csv` (5 minutes,
     2008-11-12, MSP vs MSH) and vs `MSP_NightSide_2008_2009_THB.csv` (24 minutes, 2008-11-27, 2008-12-26,
     2009-04-11, MSH vs MSP). Minutes labelled identically by several sources are kept once (`source` = the
-    first in the configured order).
+    first in the configured order). A minute labelled differently by two rows of the same source is removed too
+    (none on the current sources).
   - All labels of the configured sources are kept, including minutes without data (THB 2007-03 → 08):
     training simply finds no 1-min mean for them. The file is the label truth, independent of the data.
   - Built by its own command from the raw sources listed in `stage3.toml`; a sidecar JSON records each
