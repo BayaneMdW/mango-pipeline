@@ -167,7 +167,12 @@ def train(*, mission: str) -> int:
     print(f"test confusion (rows true msp/msh/sw): {m['test_confusion']}")
     if m["months_missing"]:
         print(f"labelled months without stage 1+2 data: {m['months_missing']}")
-    print(f"wrote {res.path}")
+    from mango_pipeline.report import write_report  # matplotlib only when training
+
+    report = write_report(
+        cfg, params, mission, res.path, classify_stage.load_current(params, mission).model
+    )
+    print(f"wrote {res.path} (report {report})")
     return 0
 
 
