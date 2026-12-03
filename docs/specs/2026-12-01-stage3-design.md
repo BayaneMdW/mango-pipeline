@@ -1,6 +1,6 @@
 # Stage 3 design: region classifiers
 
-Status: validated, 2026-12-01. No implementation plan yet. Source: design session with Nicolas Aunai, 2026-12-01.
+Status: validated, 2026-12-01. Implementation plan: `2026-12-03-stage3-plan.md` (defaults [P1]–[P6] to confirm). Source: design session with Nicolas Aunai, 2026-12-01.
 Sections marked **Decided** were agreed with Nicolas. **Default** means taken from v1 and not objected to.
 
 ## 1. Scope
