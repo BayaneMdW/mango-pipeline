@@ -19,6 +19,7 @@ from mango_pipeline.stages.spacecraft import (
     COLUMNS,
     MonthResult,
     build_month,
+    join_times,
     month_paths,
     month_spans,
     process_unit,
@@ -341,6 +342,60 @@ def test_moments_joined(synthetic, params):
     # hole-3 and hole+6
     expected = sorted([filtered[0], float(raw.values[2, 0]), float(raw.values[3, 0])])[1]
     assert pu.means("Np")[k, 0] == pytest.approx(expected, rel=1e-6)
+
+
+def _ns_times(*ns: int) -> np.ndarray:
+    return np.asarray(ns, dtype="int64").astype("datetime64[ns]")
+
+
+def test_join_times_tolerance():
+    tol = np.timedelta64(1_000_000, "ns")  # 1 ms
+    a = _ns_times(0, 3_000_000_000, 6_000_000_000, 9_000_000_000)
+    b = _ns_times(127, 3_000_000_000 - 90, 6_002_000_000, 9_000_000_000)  # 3rd: 2 ms off
+    c = _ns_times(0, 3_000_000_000, 6_000_000_000)
+    common, picks = join_times([a, b, c], tol)
+    assert common.tolist() == a[[0, 1]].tolist()  # stamps of the first series
+    assert [p.tolist() for p in picks] == [[0, 1], [0, 1], [0, 1]]
+    common, picks = join_times([a, _ns_times()], tol)
+    assert len(common) == 0 and all(len(p) == 0 for p in picks)
+
+
+def test_join_times_one_match_per_sample():
+    tol = np.timedelta64(1_000_000, "ns")
+    a = _ns_times(0, 500_000)  # both within 1 ms of b's only sample
+    common, picks = join_times([a, _ns_times(250_000)], tol)
+    assert len(common) == 1 and picks[1].tolist() == [0]
+
+
+class _Shifted:
+    """Wraps a fetcher and shifts the time stamps of one product (picklable)."""
+
+    def __init__(self, inner: Any, product: str, shift: np.timedelta64):
+        self.inner, self.product, self.shift = inner, product, shift
+
+    def __call__(self, product: str, t0: np.datetime64, t1: np.datetime64):
+        v = self.inner(product, t0, t1)
+        if v is not None and product == self.product:
+            v.time[:] = v.time + self.shift
+        return v
+
+
+@pytest.mark.parametrize(("shift_ns", "joined"), [(100, True), (500_000_000, False)])
+def test_moments_joined_despite_rounding(synthetic, params, shift_ns, joined):
+    """THA 2015-01-01: V stamped 100 ns off Np and T. Within 1 ms they still join."""
+    sc = synthetic.clip("THA", "2015-03-01", "2015-03-02")
+    (v_id,) = synthetic.ids("V")
+    t0, t1 = D("2015-03-01T06:00"), D("2015-03-01T07:00")
+    groups = [sc.groups[g] for g in ("Np", "V", "T")]
+    f = _Shifted(synthetic.fetcher(), v_id, np.timedelta64(shift_ns, "ns"))
+    pu = process_unit(f, groups, params, t0, t1)
+    ref = process_unit(synthetic.fetcher(), groups, params, t0, t1)
+    if joined:
+        assert pu.acc.n_valid.tolist() == ref.acc.n_valid.tolist()
+        assert pu.stats["V"].n_unjoined == 0
+    else:
+        assert pu.acc.n_valid.sum() == 0
+        assert pu.stats["Np"].n_unjoined == 1200  # one hour at 3 s
 
 
 def test_month_has_n_mom_not_per_quantity(synthetic, params):

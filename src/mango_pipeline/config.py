@@ -53,6 +53,7 @@ class OmniConfig:
 class PipelineParams:
     bin_s: int
     gap_factor: float
+    join_tolerance_s: float
     overlap_s: float
     omni_overlap_s: float
     omni_fill_max_min: int

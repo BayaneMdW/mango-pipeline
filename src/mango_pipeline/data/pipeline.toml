@@ -2,6 +2,8 @@
 bin_s = 5
 # A data gap (no median window across it) is dt > gap_factor x the product cadence.
 gap_factor = 3.0
+# Np, V, T samples are joined on time within this tolerance (products may round times differently).
+join_tolerance_s = 0.001
 overlap_s = 600.0
 omni_overlap_s = 3600.0
 omni_fill_max_min = 5

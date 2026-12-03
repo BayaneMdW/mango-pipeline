@@ -163,6 +163,31 @@ def _merge_infos(infos: list[ProductInfo], checksum: str, last_update: str | Non
 # ---- one unit of groups over one month ----
 
 
+def join_times(
+    times: list[np.ndarray], tolerance: np.timedelta64
+) -> tuple[np.ndarray, list[np.ndarray]]:
+    """Times present in every series within ``tolerance``, and each series' matching indices.
+
+    Each time array is datetime64[ns], sorted and unique. The first series gives the joined time
+    stamps; a sample of another series matches the nearest one if within ``tolerance`` (inclusive).
+    Products of one instrument can carry the same time rounded differently (THA 2015-01-01:
+    velocity 100 ns off density and temperature), so an exact join would drop them.
+    """
+    if any(len(t) == 0 for t in times):
+        return times[0][:0], [np.zeros(0, dtype=np.int64) for _ in times]
+    ref = times[0]
+    picks = [np.arange(len(ref))]
+    for t in times[1:]:
+        right = np.clip(np.searchsorted(t, ref), 0, len(t) - 1)
+        left = np.clip(right - 1, 0, len(t) - 1)
+        j = np.where(np.abs(ref - t[left]) <= np.abs(t[right] - ref), left, right)
+        ok = np.abs(t[j] - ref) <= tolerance
+        ok[1:] &= j[1:] != j[:-1]  # one sample of t matches at most one reference time
+        ref = ref[ok]
+        picks = [p[ok] for p in picks] + [j[ok]]
+    return ref, picks
+
+
 def process_unit(
     fetch: Fetcher,
     groups: list[GroupConfig],
@@ -192,6 +217,7 @@ def process_unit(
     }
     overlap = _seconds(params.overlap_s)
     max_gap = _seconds(params.gap_factor * g0.cadence_s)
+    tolerance = _seconds(params.join_tolerance_s)
     stats = {g.name: GroupStats() for g in groups}
     infos: dict[str, list[ProductInfo]] = {p.id: [] for p in products_cfg}
     for a, b in _sub_chunks(t0, t1, g0.fetch_days):
@@ -204,16 +230,15 @@ def process_unit(
                 infos[pid].append(info)
             stats[g.name] = stats[g.name] + s
             natives.append(native)
-        common = natives[0].time
-        for n in natives[1:]:
-            common = np.intersect1d(common, n.time, assume_unique=True)
-        for g, n in zip(groups, natives, strict=True):
+        common, picks = join_times([n.time for n in natives], tolerance)
+        for g, n, pick in zip(groups, natives, picks, strict=True):
             inside = (n.time >= a) & (n.time < b)
-            joined = np.isin(n.time[inside], common, assume_unique=True)
-            stats[g.name] = stats[g.name] + GroupStats(n_unjoined=int((~joined).sum()))
+            used = np.zeros(len(n.time), dtype=bool)
+            used[pick] = True
+            stats[g.name] = stats[g.name] + GroupStats(n_unjoined=int((inside & ~used).sum()))
         if len(common) == 0:
             continue
-        values = np.hstack([n.values[np.searchsorted(n.time, common)] for n in natives])
+        values = np.hstack([n.values[pick] for n, pick in zip(natives, picks, strict=True)])
         res = median3(common, values, max_gap=max_gap)
         inside = (common >= a) & (common < b)
         n_unf = int(res.unfiltered[inside].sum())

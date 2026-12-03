@@ -218,7 +218,11 @@ Taken while executing the plan (Tasks 1–10 done; 11 in progress, 2026-12-02). 
   where all three are valid), median-filtered on the joined series, binned together. One column
   `n_mom` replaces `n_Np n_V n_T`; provenance keeps per-group counts and adds `n_unjoined`
   (clean samples dropped because another moment quantity was not valid). B stays alone (`n_B`).
-  `DATA_VERSION` 3.
+  `DATA_VERSION` 3. **Join tolerance (2026-12-03):** the first THA 2015 run lost all of
+  2015-01-01 (29,653 samples) and most of September: the archive stamps THA velocity about 100 ns
+  off density and temperature on some days, so an exact time join dropped them. Samples now join
+  to the nearest density time within `join_tolerance_s` = 1 ms (`pipeline.toml`), far below the
+  3–4.5 s moment cadences; the joined row takes the density time stamp. `DATA_VERSION` 4.
 
 **Still open (asked, not answered):** (a) a failing month deletes the month's previous Parquet
 (implemented; recommended to keep); (b) leave `release_end`, spacecraft start/end and `fetch_days`
