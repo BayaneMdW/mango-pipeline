@@ -84,7 +84,7 @@ OMNI means from 2015 only (provisional, to rebuild when OMNI is complete): Pd 2.
   0.9–1.5, 3 % below 0.9; SW 99 % in 1.1–2.
 - **Foreshock check:** 0 of 818,094 MSH points beyond Jelínek 2012 + 10 R_E. THA's apogee is too close to
   test it; the check matters for MMS, Cluster and the far flanks.
-- v1 comparison: §6 (results to follow).
+- v1 comparison: §6.
 
 ## 6. Comparison with v1 (Decided with Bayane, 2026-12-07; diagnostic only)
 
@@ -100,3 +100,30 @@ OMNI means from 2015 only (provisional, to rebuild when OMNI is complete): Pd 2.
   or rejected per rule; our selected points absent from v1, and how many of them fail v1's density cut.
 - Expected differences (not bugs): no MSP probability threshold, density cuts, outer Jelínek limit and 1-min/5 s
   agreement in v1; v1's inverted Cluster SW mode filter.
+
+### Results (2026-12-07, kaa, code `a1b1006`; THA 2015 + MMS1 2017-01, 09–12: 17 months, 7,577,378 points)
+
+OMNI means rebuilt from 2015 + 2017 (provisional): Pd 2.426 nPa, Bz −0.120 nT.
+
+| | points | MSP | MSH | SW | rej. proba | rej. distance | OMNI fallback |
+|---|---|---|---|---|---|---|---|
+| MMS1 2017 | 1,383,813 | 17.8 % | 47.5 % | 27.1 % | 2.8 % | 4.8 % | 8.7 % |
+| THA 2015 | 6,193,565 | 30.8 % | 13.2 % | 0.7 % | 1.2 % | 54.1 % | 10.7 % |
+
+- Foreshock check: 4 of 1,474,811 MSH points beyond Jelínek 2012 + 10 R_E (all MMS1).
+- R/R_mp of selected points: MSP 90.6 % in 0.5–1, 9.2 % in 1–1.5; MSH 85.5 % in 1–1.5, 10.1 % below 1; SW
+  79.5 % in 1.5–3, 20.4 % in 1.1–1.5.
+
+v1 points matched on (SC, time + 2.5 s), same spacecraft-months; 100.0 % of v1 points fall on our grid:
+
+| v1 region | v1 points | same region | other region | rejected proba | rejected distance | ours, not in v1 | of which fail v1's Np cut |
+|---|---|---|---|---|---|---|---|
+| MSP | 2,004,186 | 98.2 % | 0.0 % (533) | 0.8 % | 1.0 % | 183,832 | 77.8 % (Np > 3) |
+| MSH | 1,383,845 | 97.8 % | 0.3 % (3,520) | 2.0 % | 0.0 % (5) | 121,793 | 2.8 % (Np < 3) |
+| SW | 417,776 | 98.2 % | 0.2 % (1,040) | 1.6 % | 0.0 % (6) | 10,137 | – |
+
+- About 98 % of v1's points are kept as the same region; nearly all the others are lost to p ≥ 0.9.
+- Our extra MSP (9.2 % of v1's count) is mostly the Np > 3 cm⁻³ points v1 cut. Our extra MSH (8.8 %) is not
+  explained by the density cut; presumably v1's outer Jelínek limit and 1-min/5 s agreement (not verified).
+- No ARTEMIS or mode rejections in this set (no THB, THC or Cluster).
+
