@@ -331,10 +331,11 @@ def pair_report(*, sc: list[str] | None = None, year: list[int] | None = None) -
         Only these years (repeat the option).
     """
     _setup_logging()
+    from mango_pipeline.config import load_stage5
     from mango_pipeline.report_pairing import write_pairing_report
 
     try:
-        path = write_pairing_report(load_params(), sc, year)
+        path = write_pairing_report(load_params(), sc, year, v1=load_stage5().v1)
     except FileNotFoundError as exc:
         return _error(str(exc))
     print(f"wrote {path}")

@@ -4,3 +4,12 @@
 vx_fallback = 406.2     # km/s, |Vx| when the 5-min mean is missing (v1's value)
 bsn_x_fallback = 13.45  # R_E, bow shock nose X when OMNI BSN_x is missing (v1's value)
 vx_window_min = 5       # minutes, centred |Vx| mean (odd: minute ± 2)
+
+# Report only: v1's served MSH and MSP tables reduced to (time, SC, paired OMNI values) Parquet files
+# <pairing_dir>/{MSH,MSP}.parquet (extracted read-only from kaa:/home/michotte/These/Articles/5_dataset/
+# *_dataset.pkl). Env MANGO_PIPELINE_V1_PAIRING overrides pairing_dir; skipped when the files are absent.
+[v1]
+pairing_dir = "/home/michotte/MANGO_pipeline/v1_pairing"
+time_offset_s = 2.5            # v1 time + offset = our bin centre
+sc_names = { MMS = "MMS1" }    # v1 name -> ours
+search_min = 20                # v1's OMNI minute is looked for within ± this many minutes of ours

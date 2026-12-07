@@ -343,14 +343,29 @@ def load_stage4() -> Stage4Config:
 
 
 @dataclass(frozen=True)
+class V1Pairing:
+    """v1's served MSH and MSP tables reduced to (time, SC, paired OMNI), for the stage 5 report."""
+
+    pairing_dir: Path
+    time_offset: np.timedelta64  # v1 time + offset = our bin centre
+    sc_names: dict[str, str]  # v1 spacecraft name -> ours
+    search_min: int  # v1's OMNI minute is searched within ± this many minutes of ours
+
+
+@dataclass(frozen=True)
 class Stage5Config:
     vx_fallback: float  # km/s
     bsn_x_fallback: float  # R_E
     vx_window_min: int  # odd, minutes
+    v1: V1Pairing | None = None  # report only
 
     def as_dict(self) -> dict[str, Any]:
-        """JSON-ready form, recorded in provenance."""
-        return dataclasses.asdict(self)
+        """JSON-ready form, recorded in provenance (v1, report only, is not part of it)."""
+        return {
+            "vx_fallback": self.vx_fallback,
+            "bsn_x_fallback": self.bsn_x_fallback,
+            "vx_window_min": self.vx_window_min,
+        }
 
 
 def stage5_from_dict(raw: dict[str, Any]) -> Stage5Config:
@@ -363,7 +378,16 @@ def stage5_from_dict(raw: dict[str, Any]) -> Stage5Config:
     win = raw["vx_window_min"]
     if not isinstance(win, int) or win < 1 or win % 2 == 0:
         raise ValueError(f"vx_window_min must be a positive odd integer, got {win!r}")
-    return Stage5Config(vx, bsn, win)
+    v1 = None
+    if "v1" in raw:
+        r = raw["v1"]
+        v1 = V1Pairing(
+            pairing_dir=Path(os.environ.get("MANGO_PIPELINE_V1_PAIRING") or str(r["pairing_dir"])),
+            time_offset=np.timedelta64(round(float(r["time_offset_s"]) * 1e9), "ns"),
+            sc_names=dict(r.get("sc_names", {})),
+            search_min=int(r["search_min"]),
+        )
+    return Stage5Config(vx, bsn, win, v1)
 
 
 def load_stage5() -> Stage5Config:
