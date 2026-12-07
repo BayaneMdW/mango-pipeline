@@ -14,6 +14,22 @@ from mango_pipeline.stages.labels import build_label_files
 from mango_pipeline.stages.omni import month_paths as omni_month_paths
 from mango_pipeline.stages.spacecraft import month_paths
 
+OMNI_VALUES = (
+    "Bx",
+    "By",
+    "Bz",
+    "Np",
+    "Vx",
+    "Vy",
+    "Vz",
+    "T",
+    "Pressure",
+    "Beta",
+    "Mach_num",
+    "cone",
+    "clock",
+)
+
 FIXTURE_CIS = Path(__file__).parent / "fixtures" / "cis" / "C1_CP_CIS_MODES_2005-01-10.tgz"
 TINY = {
     "max_depth": 2,
@@ -121,6 +137,29 @@ def write_omni(
     parquet.parent.mkdir(parents=True, exist_ok=True)
     df.write_parquet(parquet)
     js.write_text(json.dumps({"n_rows": df.height, "month": month}))
+
+
+def write_full_omni(params, start: str, minutes: int, np_: float = 5.0, vx: float = -400.0):
+    """An OMNI stage month from ``start``: constant values, Np ``np_``, BSN_x 13 R_E."""
+    month = start[:7]
+    t = np.datetime64(start, "ns") + np.arange(minutes) * np.timedelta64(60, "s")
+    vals = {c: np.full(minutes, 1.0) for c in OMNI_VALUES if c != "filled"}
+    vals |= {
+        "Np": np.full(minutes, np_),
+        "Vx": np.full(minutes, vx),
+        "Pressure": np.full(minutes, 2.0),
+    }
+    vals |= {"Bz": np.zeros(minutes), "BSN_x": np.full(minutes, 13.0)}
+    df = pl.DataFrame(
+        {"time": pl.Series(t).dt.replace_time_zone("UTC"), **vals, "filled": [False] * minutes}
+    )
+    parquet, js = omni_month_paths(params.output_root, month)
+    parquet.parent.mkdir(parents=True, exist_ok=True)
+    existing = pl.read_parquet(parquet) if parquet.exists() else None
+    if existing is not None:
+        df = pl.concat([existing, df.select(existing.columns)]).unique("time").sort("time")
+    df.write_parquet(parquet)
+    js.write_text(json.dumps({"n_rows": df.height, "start": start, "np": np_}))
 
 
 def write_classes(

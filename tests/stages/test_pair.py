@@ -5,10 +5,9 @@ import json
 import numpy as np
 import polars as pl
 import pytest
-from stage3_world import write_classes
+from stage3_world import write_classes, write_full_omni
 
 from mango_pipeline.config import load_stage4, load_stage5
-from mango_pipeline.stages.omni import month_paths as omni_paths
 from mango_pipeline.stages.omni_means import OmniMeans
 from mango_pipeline.stages.pair import OMNI_COLUMNS, neighbour_months, pair_month, pairing_paths
 from mango_pipeline.stages.select import select_month
@@ -20,29 +19,6 @@ MEANS = OmniMeans(pd=2.0, bz=0.0, sha256="m" * 64)
 def flat(theta, pd, bz):
     """Stand-in magnetopause: 10 R_E everywhere."""
     return np.full(np.shape(theta), 10.0)
-
-
-def write_full_omni(params, start: str, minutes: int, np_: float = 5.0, vx: float = -400.0):
-    """An OMNI stage month from ``start``: constant values, Np ``np_``, BSN_x 13 R_E."""
-    month = start[:7]
-    t = np.datetime64(start, "ns") + np.arange(minutes) * np.timedelta64(60, "s")
-    vals = {c: np.full(minutes, 1.0) for c in OMNI_COLUMNS if c != "filled"}
-    vals |= {
-        "Np": np.full(minutes, np_),
-        "Vx": np.full(minutes, vx),
-        "Pressure": np.full(minutes, 2.0),
-    }
-    vals |= {"Bz": np.zeros(minutes), "BSN_x": np.full(minutes, 13.0)}
-    df = pl.DataFrame(
-        {"time": pl.Series(t).dt.replace_time_zone("UTC"), **vals, "filled": [False] * minutes}
-    )
-    parquet, js = omni_paths(params.output_root, month)
-    parquet.parent.mkdir(parents=True, exist_ok=True)
-    existing = pl.read_parquet(parquet) if parquet.exists() else None
-    if existing is not None:
-        df = pl.concat([existing, df.select(existing.columns)]).unique("time").sort("time")
-    df.write_parquet(parquet)
-    js.write_text(json.dumps({"n_rows": df.height, "start": start, "np": np_}))
 
 
 @pytest.fixture

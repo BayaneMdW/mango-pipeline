@@ -319,6 +319,28 @@ def pair(*, sc: str, year: int, month: list[int] | None = None, force: bool = Fa
     return _report(sc, results)
 
 
+@app.command(name="pair-report")
+def pair_report(*, sc: list[str] | None = None, year: list[int] | None = None) -> int:
+    """Stage 5 pairing report over the paired months on disk.
+
+    Parameters
+    ----------
+    sc
+        Only these spacecraft (repeat the option).
+    year
+        Only these years (repeat the option).
+    """
+    _setup_logging()
+    from mango_pipeline.report_pairing import write_pairing_report
+
+    try:
+        path = write_pairing_report(load_params(), sc, year)
+    except FileNotFoundError as exc:
+        return _error(str(exc))
+    print(f"wrote {path}")
+    return 0
+
+
 @app.command(name="select-report")
 def select_report(*, sc: list[str] | None = None, year: list[int] | None = None) -> int:
     """Stage 4 selection report over the selected months on disk.
