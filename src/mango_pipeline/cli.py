@@ -273,5 +273,30 @@ def select(*, sc: str, year: int, month: list[int] | None = None, force: bool = 
     return _report(sc, results)
 
 
+@app.command(name="select-report")
+def select_report(*, sc: list[str] | None = None, year: list[int] | None = None) -> int:
+    """Stage 4 selection report over the selected months on disk.
+
+    Parameters
+    ----------
+    sc
+        Only these spacecraft (repeat the option).
+    year
+        Only these years (repeat the option).
+    """
+    _setup_logging()
+    from mango_pipeline.config import load_stage4
+    from mango_pipeline.report_selection import write_selection_report
+    from mango_pipeline.stages.omni_means import load_means
+
+    params = load_params()
+    try:
+        path = write_selection_report(params, load_stage4(), load_means(params), sc, year)
+    except FileNotFoundError as exc:
+        return _error(str(exc))
+    print(f"wrote {path}")
+    return 0
+
+
 if __name__ == "__main__":
     app()
