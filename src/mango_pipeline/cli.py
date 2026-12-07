@@ -11,7 +11,7 @@ from collections.abc import Callable
 
 import cyclopts
 
-from mango_pipeline.config import SPACECRAFT, load_params, load_spacecraft, load_stage3
+from mango_pipeline.config import SPACECRAFT, load_omni, load_params, load_spacecraft, load_stage3
 from mango_pipeline.stages import classify as classify_stage
 from mango_pipeline.stages import labels as labels_stage
 from mango_pipeline.stages import omni as omni_stage
@@ -204,6 +204,28 @@ def classify(*, sc: str, year: int, month: list[int] | None = None, force: bool 
     except FileNotFoundError as exc:
         return _error(str(exc))
     return _report(sc, results)
+
+
+@app.command(name="omni-means")
+def omni_means(*, allow_missing: bool = False) -> int:
+    """Mean OMNI Pd and Bz over the release (fallback where OMNI is missing, stages 4 and 5).
+
+    Parameters
+    ----------
+    allow_missing
+        Compute from the OMNI months built so far; the missing ones are listed in the file.
+    """
+    _setup_logging()
+    from mango_pipeline.stages.omni_means import build_means, load_means
+
+    params = load_params()
+    try:
+        path = build_means(load_omni(), params, allow_missing=allow_missing)
+    except (FileNotFoundError, ValueError) as exc:
+        return _error(str(exc))
+    m = load_means(params)
+    print(f"Pd {m.pd:.4f} nPa, Bz {m.bz:.4f} nT -> {path}")
+    return 0
 
 
 if __name__ == "__main__":

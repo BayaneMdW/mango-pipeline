@@ -9,6 +9,7 @@ information, not a reason to rebuild.
 
 import dataclasses
 import datetime as dt
+import hashlib
 import json
 import os
 from importlib.metadata import PackageNotFoundError, version
@@ -159,3 +160,12 @@ def write_atomic(
         f.flush()
         os.fsync(f.fileno())
     os.replace(jtmp, json_path)
+
+
+def sha256_file(path: Path) -> str:
+    """SHA-256 of a file, read in 1 MiB blocks."""
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
