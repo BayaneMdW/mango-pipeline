@@ -1,0 +1,6 @@
+# Stage 5: solar wind pairing (docs/specs/2026-12-02-stage5-design.md §3; plan 2026-12-07-stage5-plan.md).
+# R_E is pipeline.toml re_km. Pd and Bz fallbacks: the dataset means of omni/means.json (stage 4).
+
+vx_fallback = 406.2     # km/s, |Vx| when the 5-min mean is missing (v1's value)
+bsn_x_fallback = 13.45  # R_E, bow shock nose X when OMNI BSN_x is missing (v1's value)
+vx_window_min = 5       # minutes, centred |Vx| mean (odd: minute ± 2)

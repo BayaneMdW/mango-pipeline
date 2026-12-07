@@ -340,3 +340,31 @@ def stage4_from_dict(raw: dict[str, Any]) -> Stage4Config:
 
 def load_stage4() -> Stage4Config:
     return stage4_from_dict(_read("stage4.toml"))
+
+
+@dataclass(frozen=True)
+class Stage5Config:
+    vx_fallback: float  # km/s
+    bsn_x_fallback: float  # R_E
+    vx_window_min: int  # odd, minutes
+
+    def as_dict(self) -> dict[str, Any]:
+        """JSON-ready form, recorded in provenance."""
+        return dataclasses.asdict(self)
+
+
+def stage5_from_dict(raw: dict[str, Any]) -> Stage5Config:
+    vx = float(raw["vx_fallback"])
+    if not vx > 0:
+        raise ValueError(f"vx_fallback must be > 0, got {vx}")
+    bsn = float(raw["bsn_x_fallback"])
+    if not bsn > 0:
+        raise ValueError(f"bsn_x_fallback must be > 0, got {bsn}")
+    win = raw["vx_window_min"]
+    if not isinstance(win, int) or win < 1 or win % 2 == 0:
+        raise ValueError(f"vx_window_min must be a positive odd integer, got {win!r}")
+    return Stage5Config(vx, bsn, win)
+
+
+def load_stage5() -> Stage5Config:
+    return stage5_from_dict(_read("stage5.toml"))
