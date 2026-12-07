@@ -19,3 +19,12 @@ THC = "2010-01-01T00:00"
 [report]
 # Foreshock check (spec §3): MSH points with R > R_bs(Jelinek 2012) + foreshock_margin are counted.
 foreshock_margin = 10.0
+
+# Report only: v1's served region tables, reduced to (time, SC) Parquet files <regions_dir>/{MSP,MSH,SW}.parquet
+# (extracted read-only from kaa:/home/michotte/These/Articles/5_dataset/*_dataset.pkl). Env
+# MANGO_PIPELINE_V1_REGIONS overrides regions_dir; the comparison is skipped when the files are absent.
+[v1]
+regions_dir = "/home/michotte/MANGO_pipeline/v1_regions"
+time_offset_s = 2.5            # v1 time + offset = our bin centre
+sc_names = { MMS = "MMS1" }    # v1 name -> ours
+density_cuts = { MSP = [0.0, 3.0], MSH = [3.0, 1e9] }   # v1's Np cuts (cm^-3), for the report column

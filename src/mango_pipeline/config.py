@@ -269,12 +269,23 @@ REGIONS = ("msp", "msh", "sw")
 
 
 @dataclass(frozen=True)
+class V1Regions:
+    """v1's served region tables reduced to (time, SC), for the stage 4 report."""
+
+    regions_dir: Path
+    time_offset: np.timedelta64  # v1 time + offset = our bin centre
+    sc_names: dict[str, str]  # v1 spacecraft name -> ours
+    density_cuts: dict[str, tuple[float, float]]  # region -> v1's [min, max] Np
+
+
+@dataclass(frozen=True)
 class Stage4Config:
     p_min: float
     distance_margin: float  # R_E
     cis_modes: dict[str, tuple[int, ...]]  # region -> allowed CIS modes (Cluster only)
     artemis_end: dict[str, np.datetime64]  # spacecraft -> first rejected time (ns)
     foreshock_margin: float  # R_E, report only
+    v1: V1Regions | None = None  # report only
 
     def as_dict(self) -> dict[str, Any]:
         """JSON-ready form, recorded in provenance."""
@@ -284,7 +295,7 @@ class Stage4Config:
             "cis_modes": {k: list(v) for k, v in self.cis_modes.items()},
             "artemis_end": {k: str(v) for k, v in self.artemis_end.items()},
             "foreshock_margin": self.foreshock_margin,
-        }
+        }  # v1 (report only) is not part of the selection's currency key
 
 
 def stage4_from_dict(raw: dict[str, Any]) -> Stage4Config:
@@ -313,7 +324,18 @@ def stage4_from_dict(raw: dict[str, Any]) -> Stage4Config:
     fore = float(raw["report"]["foreshock_margin"])
     if fore < 0:
         raise ValueError(f"report.foreshock_margin must be >= 0, got {fore}")
-    return Stage4Config(p_min, margin, modes, ends, fore)
+    v1 = None
+    if "v1" in raw:
+        r = raw["v1"]
+        v1 = V1Regions(
+            regions_dir=Path(os.environ.get("MANGO_PIPELINE_V1_REGIONS") or str(r["regions_dir"])),
+            time_offset=np.timedelta64(round(float(r["time_offset_s"]) * 1e9), "ns"),
+            sc_names=dict(r.get("sc_names", {})),
+            density_cuts={
+                k: (float(a), float(b)) for k, (a, b) in r.get("density_cuts", {}).items()
+            },
+        )
+    return Stage4Config(p_min, margin, modes, ends, fore, v1)
 
 
 def load_stage4() -> Stage4Config:

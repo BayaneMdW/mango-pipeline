@@ -45,7 +45,7 @@ def month_table(f: Path, root: Path, means: OmniMeans) -> pl.DataFrame:
     sc = f.parts[-3].removeprefix("sc=")
     month = f.stem
     sel = pl.read_parquet(f)
-    pos = pl.read_parquet(month_paths(root, sc, month)[0], columns=["R", "theta"])
+    pos = pl.read_parquet(month_paths(root, sc, month)[0], columns=["R", "theta", "Np"])
     om = omni_paths(root, month)[0]
     omni = pl.read_parquet(om, columns=["time", "Pressure", "Bz"]) if om.exists() else None
     t = sel.select(pl.col("time").dt.convert_time_zone("UTC").dt.replace_time_zone(None))["time"]
@@ -57,6 +57,8 @@ def month_table(f: Path, root: Path, means: OmniMeans) -> pl.DataFrame:
         pl.lit(sc).alias("sc"),
         pl.lit(int(month[:4])).alias("year"),
         pos["R"].cast(pl.Float64),
+        pos["Np"].cast(pl.Float64),
+        pl.Series("t", t).dt.cast_time_unit("ns"),
         pl.Series("r_mp", shue1998(theta, pd_, bz)),
         pl.Series("r_bs", jelinek2012(theta, pd_)),
     )
@@ -154,12 +156,94 @@ def write_selection_report(
             ["SC", "year", "beyond", "of MSH"],
             [[r[0], str(r[1]), f"{r[2]:,}", f"{100 * r[2] / r[3]:.2f}%"] for r in per.iter_rows()],
         )
-    lines += [
-        "",
-        "## 4. Agreement with v1's region tables",
-        "",
-        "Not available: no v1 region table is configured (plan S6).",
-    ]
+    lines += ["", "## 4. Agreement with v1's region tables", ""]
+    lines += v1_section(df, files, cfg)
     path = out / "report.md"
     path.write_text("\n".join(lines) + "\n", "utf-8")
     return path
+
+
+def v1_points(cfg: Stage4Config, region: str, months: pl.DataFrame) -> pl.DataFrame | None:
+    """v1's points of ``region`` in the (sc, month) pairs of ``months``, as (sc, t) on our time grid."""
+    v1 = cfg.v1
+    if v1 is None:
+        return None
+    path = v1.regions_dir / f"{region}.parquet"
+    if not path.exists():
+        return None
+    df = (
+        pl.scan_parquet(path)
+        .select(
+            pl.col("SC").cast(pl.String).replace(v1.sc_names).alias("sc"),
+            (
+                pl.col("time").dt.cast_time_unit("ns")
+                + pl.duration(nanoseconds=int(v1.time_offset.astype(np.int64)))
+            )
+            .dt.cast_time_unit("ns")
+            .alias("t"),
+        )
+        .with_columns(pl.col("t").dt.strftime("%Y-%m").alias("month"))
+        .join(months.lazy(), on=["sc", "month"])
+        .select("sc", "t")
+        .collect()
+    )
+    return df
+
+
+def v1_section(df: pl.DataFrame, files: list[Path], cfg: Stage4Config) -> list[str]:
+    if cfg.v1 is None:
+        return ["Not available: no v1 region table is configured (plan S6)."]
+    months = pl.DataFrame(
+        {"sc": [f.parts[-3].removeprefix("sc=") for f in files], "month": [f.stem for f in files]}
+    )
+    ours = df.select("sc", "t", "region", "reject", "Np")
+    lines = [
+        f"v1 tables: `{cfg.v1.regions_dir}` (served `*_dataset.pkl`, time + "
+        f"{cfg.v1.time_offset.astype(np.int64) / 1e9:g} s). Over the same spacecraft-months. "
+        "Expected differences: v1 had no probability threshold for MSP (0.9 here), density cuts "
+        "(MSP Np ≤ 3, MSH Np ≥ 3), an outer Jelínek limit, 1-min/5 s agreement for MSH and MSP, an "
+        "inverted Cluster SW mode filter.",
+        "",
+    ]
+    header = [
+        "v1 region",
+        "v1 points",
+        "on our grid",
+        "same region",
+        "other region",
+        *(f"rejected: {c}" for c in REJECT_CODES),
+        "ours, not in v1",
+        "of which fail v1 Np cut",
+    ]
+    rows = []
+    for region in REGIONS:
+        v1 = v1_points(cfg, region, months)
+        if v1 is None:
+            return [f"Not available: `{cfg.v1.regions_dir}/{region}.parquet` missing."]
+        m = v1.join(ours, on=["sc", "t"], how="left")
+        on_grid = m.filter(pl.col("Np").is_not_null())  # every row of ours has Np
+        n = max(on_grid.height, 1)
+        same = int((on_grid["region"] == region).sum())
+        other = int((on_grid["region"].is_not_null() & (on_grid["region"] != region)).sum())
+        rej = [int((on_grid["reject"] == c).sum()) for c in REJECT_CODES]
+        mine = ours.filter(pl.col("region") == region).join(v1, on=["sc", "t"], how="anti")
+        lo, hi = cfg.v1.density_cuts.get(region, (-np.inf, np.inf))
+        fail = int((~mine["Np"].is_between(lo, hi)).sum()) if region in cfg.v1.density_cuts else 0
+        cut = (
+            f"{fail:,} ({100 * fail / max(mine.height, 1):.1f}%)"
+            if region in cfg.v1.density_cuts
+            else "–"
+        )
+        rows.append(
+            [
+                region,
+                f"{v1.height:,}",
+                f"{on_grid.height:,} ({100 * on_grid.height / max(v1.height, 1):.1f}%)",
+                f"{same:,} ({100 * same / n:.1f}%)",
+                f"{other:,} ({100 * other / n:.1f}%)",
+                *(f"{x:,} ({100 * x / n:.1f}%)" for x in rej),
+                f"{mine.height:,}",
+                cut,
+            ]
+        )
+    return [*lines, *_table(header, rows)]
