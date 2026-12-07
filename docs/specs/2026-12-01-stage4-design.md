@@ -51,3 +51,37 @@ foreshock risk raised when the outer limit was dropped).
   `modelmms_1T_Ambre_v2.pkl`), and MSH/MSP used `mymodel*_1T.pkl`. This is not relevant since we retrain
   (stage 3).
 - There was a dedicated ARTEMIS model somewhere (Nicolas), a possible later extension.
+
+## 4. Implementation choices (plan `2026-12-07-stage4-plan.md`, S1–S6; Default)
+
+- **Output files (S4):** stage 4 writes its own month files `selection/sc=/year=/YYYY-MM.parquet` with `time`,
+  `region` (MSP/MSH/SW or null), `reject` (artemis/mode/proba/distance or null), `omni_fallback`, joined to
+  the spacecraft tables on `time` (as stage 3). This is how §3's "columns added" is stored.
+- **Rule order for `reject` (S2):** artemis → mode → proba → distance (replaces the order of §2). Only the
+  reason recorded for a point failing several rules changes; the selected points are the same.
+- **OMNI fallback (S1, S3, S5):** one mean Pd and Bz per release, from OMNI minutes that were not gap-filled,
+  in `omni/means.json` (stage 5 reads the same file). `omni_fallback` is set on every row with no OMNI
+  minute, also when an earlier rule rejected it. A missing OMNI month does not stop selection.
+- The probability threshold is compared in float32 (stage 3's precision): a point at exactly 0.9 is kept.
+- Boundary models from spok 0.1.1 (approved by Bayane, 2026-12-07), behind `science/boundaries.py`.
+
+## 5. First run: THA 2015 (2026-12-07, kaa, `feat/stage4` `e806076`)
+
+OMNI means from 2015 only (provisional, to rebuild when OMNI is complete): Pd 2.474 nPa, Bz −0.109 nT.
+
+| | points | share |
+|---|---|---|
+| MSP | 1,906,220 | 30.8 % |
+| MSH | 818,094 | 13.2 % |
+| SW | 45,859 | 0.7 % |
+| rejected `distance` (R < R_mp − 5 R_E: THA's inner orbit) | 3,349,540 | 54.1 % |
+| rejected `proba` | 73,852 | 1.2 % |
+| rejected `mode`, `artemis` | 0 | – |
+| **total** | **6,193,565** | |
+
+- `omni_fallback` on 10.7 % of points (OMNI 2015 gaps). 6 s for the year.
+- R/R_mp (Shue) of selected points: MSP 93 % in 0.5–1, 5.9 % in 1–1.1, 1.0 % in 1.1–1.5; MSH 97 % in
+  0.9–1.5, 3 % below 0.9; SW 99 % in 1.1–2.
+- **Foreshock check:** 0 of 818,094 MSH points beyond Jelínek 2012 + 10 R_E. THA's apogee is too close to
+  test it; the check matters for MMS, Cluster and the far flanks.
+- No v1 comparison yet (S6: no v1 region table configured).
