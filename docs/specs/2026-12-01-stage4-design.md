@@ -84,4 +84,19 @@ OMNI means from 2015 only (provisional, to rebuild when OMNI is complete): Pd 2.
   0.9–1.5, 3 % below 0.9; SW 99 % in 1.1–2.
 - **Foreshock check:** 0 of 818,094 MSH points beyond Jelínek 2012 + 10 R_E. THA's apogee is too close to
   test it; the check matters for MMS, Cluster and the far flanks.
-- No v1 comparison yet (S6: no v1 region table configured).
+- v1 comparison: §6 (results to follow).
+
+## 6. Comparison with v1 (Decided with Bayane, 2026-12-07; diagnostic only)
+
+- **Reference:** v1's served tables, `kaa:/home/michotte/These/Articles/5_dataset/{Magnetosphere,Magnetosheath,SolarWind}_dataset.pkl`
+  (files dated 2026-04-20 / 2025-10-31). Rows 84,305,926 / 50,655,590 / 17,034,753, exactly the article's
+  Table 4; 2001-02-02 → 2021-05-27; SC C1 C3 DS1 MMS THA–THE. Read once; only (`time`, `SC`) kept, in
+  `kaa:~/MANGO_pipeline/v1_regions/{MSP,MSH,SW}.parquet`.
+- **v1 stamps the 5 s bin start**, ours the centre: v1 time + 2.5 s puts 100.0 % of v1's THA 2015 points on our
+  grid (MSP 1,765,556 of 1,765,973; MSH 811,539 of 811,725; SW 41,325 of 41,325), + 0 s none. `MMS` → `MMS1`.
+- Config `stage4.toml [v1]`: `regions_dir`, `time_offset_s = 2.5`, `sc_names`, v1 density cuts (MSP Np ≤ 3,
+  MSH Np ≥ 3 cm⁻³) for the report only.
+- **Report** per v1 region over the same spacecraft-months: v1 points on our grid; same region, other region,
+  or rejected per rule; our selected points absent from v1, and how many of them fail v1's density cut.
+- Expected differences (not bugs): no MSP probability threshold, density cuts, outer Jelínek limit and 1-min/5 s
+  agreement in v1; v1's inverted Cluster SW mode filter.
