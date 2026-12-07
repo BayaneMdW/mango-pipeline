@@ -159,3 +159,42 @@ spacecraft across region changes.
 - The target stays continuous at the terminator (both rules give 0 there). Pd and Bz still enter only the
   dayside MSP target.
 
+
+## 9. Implementation choices (plan `2026-12-07-stage5-plan.md`, P1–P6; Default)
+
+- **P1 Output files:** stage 5 writes its own month files `pairing/sc=/year=/YYYY-MM.parquet` (`time`, `lag`
+  float32 s, `pairing_fallback`, `omni_Bx … omni_clock`, `omni_filled`), joined on `time` (as stages 3–4).
+- **P2 |Vx| window:** mean over the minutes present among the 5 (minute ± 2); 406.2 km/s only when all 5 are
+  missing.
+- **P3 Month edges:** OMNI is read from the point's month and both neighbours, since lags and the window cross
+  month edges; their checksums are inputs of the month.
+- **P4 Lag coverage:** `lag` is set on every row with a finite position, also where OMNI is entirely missing
+  (all inputs from fallbacks, flagged). This extends §5/§7 ("every row where OMNI is available"). `omni_*`
+  stay empty when the minute at t − lag is absent.
+- **P5 `pairing_fallback`:** Vx and BSN_x fallbacks always count; Pd and Bz only where the dayside MSP target
+  used them.
+- **P6 Target:** from the stage 3 `class` on every row. Stage 4 `region` equals `class` wherever set, so this is
+  the §3/§7 rule; `region` only decides which rows get `omni_*`.
+
+## 10. First run: THA 2015 + MMS1 2017-01, 09–12 (2026-12-07, kaa, `feat/stage5` `1edfe82`)
+
+7,577,378 rows in 12 s; 318 tests pass.
+
+| | median lag (min) | p5–p95 | `pairing_fallback` | day / night median |
+|---|---|---|---|---|
+| THA MSP | 1.64 | 0.70–3.55 | 14.5 % | 1.54 / 3.47 |
+| THA MSH | 0.85 | 0.17–2.39 | 7.7 % | 0.84 / 3.54 |
+| THA SW | 0.08 | −0.36–0.56 (35.7 % negative) | | |
+| THA not selected | 4.04 | | | |
+| MMS1 MSP | 3.48 | 0.62–7.10 | 12.4 % | 1.00 / 5.21 |
+| MMS1 MSH | 2.39 | 0.23–5.85 | 6.3 % | 0.72 / 4.35 |
+| MMS1 SW | 0.75 | (31.2 % negative) | | |
+| MMS1 not selected | 4.89 | | | |
+
+- Nightside MSP lags grow with the distance down the tail, as intended by §8.
+- MSH/MSP rows left unpaired (OMNI minute absent): 6–14 %, consistent with the ~11 % of 2015 OMNI minutes
+  absent; MSP is higher because its lags are longer.
+- Paired with a gap-filled OMNI minute: ~19–20 %, equal to OMNI's own filled share (20.6 % in 2015, 20.4 %
+  in 2017).
+- Negative SW lags are expected: SW points sunward of the bow shock nose get later OMNI.
+- Not done yet: the v1 `*_OMNI_safran.pkl` comparison (§6, diagnostic).
