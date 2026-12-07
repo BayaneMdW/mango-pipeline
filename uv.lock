@@ -1083,6 +1083,7 @@ dependencies = [
     { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "spacepy" },
     { name = "speasy" },
+    { name = "spok" },
 ]
 
 [package.dev-dependencies]
@@ -1106,6 +1107,7 @@ requires-dist = [
     { name = "scipy", specifier = ">=1.11" },
     { name = "spacepy", specifier = ">=0.7,<0.8" },
     { name = "speasy", specifier = ">=1.9.1,<1.10" },
+    { name = "spok", specifier = ">=0.1.1" },
 ]
 
 [package.metadata.requires-dev]
@@ -2450,6 +2452,23 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/77/c7/100b506840d8cf4a9b666d33ca0e127ad8b8de6b3e9bf9cbbadc34f0d29b/speasy-1.9.1.tar.gz", hash = "sha256:89f9ca96bfe570cdc99926174c828eb37b2e1e97d3f31f93b22d7627665208de", size = 13319601, upload-time = "2026-10-06T11:14:21.96Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/f4/13/67c03445565941ae4ba2e50a6dfb71a9b5d1a08f4ac967b8a8fc64372098/speasy-1.9.1-py3-none-any.whl", hash = "sha256:3d4d1b684898353757d441eb13b3215c464e5d5106a1a6c66bcb13b431b85111", size = 164216, upload-time = "2026-10-06T11:14:20.444Z" },
+]
+
+[[package]]
+name = "spok"
+version = "0.1.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "matplotlib" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "pandas" },
+    { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/4c/b9/0e810c73507d63df4c7f6c265fbc1d95423809fa4eadf5c7b3d9542664aa/spok-0.1.1.tar.gz", hash = "sha256:fd635f309c88d1eb8c18fdf3232a801ae45fab712d1dfce132329541bac9145e", size = 15617, upload-time = "2024-05-04T10:17:26.422Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/54/f5/201b7000956d81041b605ef141e7de4e1a7d0251bf7356ccdec7338a3df2/spok-0.1.1-py3-none-any.whl", hash = "sha256:1283056026a8445252e84bafc36e06a22463629d1e70d1f8fc1b456ede737eb2", size = 17500, upload-time = "2024-05-04T10:17:24.83Z" },
 ]
 
 [[package]]

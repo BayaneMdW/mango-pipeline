@@ -153,3 +153,29 @@ def test_artemis(world):
     select_month(CFG4, params, "THB", "2010-03", MEANS, flat_model, "flat")
     thb = pl.read_parquet(selection_paths(params.output_root, "THB", "2010-03")[0])
     assert thb["reject"].to_list() == ["artemis"] * thb.height
+
+
+def test_cli_select(classified, monkeypatch, capsys):
+    from mango_pipeline import cli
+    from mango_pipeline.stages.omni_means import build_means
+
+    _, params = classified
+    monkeypatch.setattr(cli, "load_params", lambda: params)
+    args = ["select", "--sc", "THA", "--year", "2015", "--month", "3"]
+    assert cli.app(args, result_action="return_value") == 2  # no means yet
+    write_omni(params, "2015-03", [2.0] * 60, [0.0] * 60, [False] * 60)
+    import dataclasses
+
+    from mango_pipeline.config import load_omni
+
+    omni = dataclasses.replace(
+        load_omni(), start=np.datetime64("2015-03-01", "ns"), end=np.datetime64("2015-04-01", "ns")
+    )
+    build_means(omni, params)
+    assert cli.app(args, result_action="return_value") == 0
+    assert "THA 2015-03 built 8640 rows" in capsys.readouterr().out
+    prov = json.loads(selection_paths(params.output_root, "THA", "2015-03")[1].read_text())
+    assert prov["magnetopause_model"].startswith("spok.mp_shue1998")
+    # real Shue (~10-14 R_E at θ 0.3): R 8/12/16 pass R_mp - 5, R 3 fails
+    assert prov["counts"]["reject_distance"] == 3 * 720
+    assert cli.app(["select", "--sc", "THX", "--year", "2015"], result_action="return_value") == 2

@@ -33,6 +33,7 @@ dependencies = [
     "pycdfpp>=0.20",
     "matplotlib>=3.8",  # stage 3 training report  # Cluster CIS modes (fetch_cis.py); already a speasy dependency
     "scikit-learn~=1.9.1",  # models are pickled: retrain on a new minor version (stage 3 spec §7)
+    "spok>=0.1.1",
 ]
 
 [dependency-groups]

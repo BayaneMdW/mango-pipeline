@@ -228,5 +228,50 @@ def omni_means(*, allow_missing: bool = False) -> int:
     return 0
 
 
+@app.command
+def select(*, sc: str, year: int, month: list[int] | None = None, force: bool = False) -> int:
+    """Select region points of one spacecraft for one year (or some months): ``region``,
+    ``reject``, ``omni_fallback`` (stage 4). Needs the stage 3 months and ``omni-means``.
+
+    Parameters
+    ----------
+    sc
+        Spacecraft: THA, THB, THC, THD, THE, C1, C3, MMS1 or DS1.
+    year
+        Year to select.
+    month
+        Only these months (1–12); repeat the option for several.
+    force
+        Redo months whose output is already current.
+    """
+    _setup_logging()
+    from mango_pipeline.config import load_stage4
+    from mango_pipeline.science.boundaries import SHUE1998, shue1998
+    from mango_pipeline.stages.omni_means import load_means
+    from mango_pipeline.stages.select import run_select
+
+    if sc not in SPACECRAFT:
+        return _error(f"unknown spacecraft {sc!r}; expected one of {', '.join(SPACECRAFT)}")
+    if month is not None and not all(1 <= m <= 12 for m in month):
+        return _error(f"--month must be in 1..12, got {month}")
+    params = load_params()
+    try:
+        means = load_means(params)
+    except FileNotFoundError as exc:
+        return _error(str(exc))
+    results = run_select(
+        sc,
+        year,
+        cfg=load_stage4(),
+        params=params,
+        means=means,
+        model=shue1998,
+        model_name=SHUE1998,
+        months=month,
+        force=force,
+    )
+    return _report(sc, results)
+
+
 if __name__ == "__main__":
     app()
