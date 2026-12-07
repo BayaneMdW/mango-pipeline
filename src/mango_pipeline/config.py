@@ -261,3 +261,60 @@ def stage3_from_dict(raw: dict[str, Any]) -> Stage3Config:
 
 def load_stage3() -> Stage3Config:
     return stage3_from_dict(_read("stage3.toml"))
+
+
+# ---- stage 4: region selection ----
+
+REGIONS = ("msp", "msh", "sw")
+
+
+@dataclass(frozen=True)
+class Stage4Config:
+    p_min: float
+    distance_margin: float  # R_E
+    cis_modes: dict[str, tuple[int, ...]]  # region -> allowed CIS modes (Cluster only)
+    artemis_end: dict[str, np.datetime64]  # spacecraft -> first rejected time (ns)
+    foreshock_margin: float  # R_E, report only
+
+    def as_dict(self) -> dict[str, Any]:
+        """JSON-ready form, recorded in provenance."""
+        return {
+            "p_min": self.p_min,
+            "distance_margin": self.distance_margin,
+            "cis_modes": {k: list(v) for k, v in self.cis_modes.items()},
+            "artemis_end": {k: str(v) for k, v in self.artemis_end.items()},
+            "foreshock_margin": self.foreshock_margin,
+        }
+
+
+def stage4_from_dict(raw: dict[str, Any]) -> Stage4Config:
+    p_min = float(raw["p_min"])
+    if not 0 < p_min <= 1:
+        raise ValueError(f"p_min must be in (0, 1], got {p_min}")
+    margin = float(raw["distance_margin"])
+    if margin < 0:
+        raise ValueError(f"distance_margin must be >= 0, got {margin}")
+    modes_raw = cast(dict[str, list[int]], raw["cis_modes"])
+    if sorted(modes_raw) != sorted(REGIONS):
+        raise ValueError(
+            f"cis_modes must have exactly the regions {REGIONS}, got {sorted(modes_raw)}"
+        )
+    modes: dict[str, tuple[int, ...]] = {}
+    for region in REGIONS:
+        vals = tuple(int(m) for m in modes_raw[region])
+        if not vals or any(not 0 <= m <= 15 for m in vals):
+            raise ValueError(f"cis_modes.{region} must be non-empty modes in 0..15, got {vals}")
+        modes[region] = vals
+    ends: dict[str, np.datetime64] = {}
+    for sc, t in cast(dict[str, str], raw.get("artemis_end", {})).items():
+        if sc not in SPACECRAFT:
+            raise ValueError(f"artemis_end: unknown spacecraft {sc!r}")
+        ends[sc] = np.datetime64(t, "ns")
+    fore = float(raw["report"]["foreshock_margin"])
+    if fore < 0:
+        raise ValueError(f"report.foreshock_margin must be >= 0, got {fore}")
+    return Stage4Config(p_min, margin, modes, ends, fore)
+
+
+def load_stage4() -> Stage4Config:
+    return stage4_from_dict(_read("stage4.toml"))

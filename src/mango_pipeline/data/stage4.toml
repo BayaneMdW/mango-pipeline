@@ -1,0 +1,21 @@
+# Stage 4: region selection (docs/specs/2026-12-01-stage4-design.md §2; plan 2026-12-07-stage4-plan.md).
+
+# Rule 2: the stage 3 probability of the point's class must be at least p_min, for every region.
+p_min = 0.9
+# Rule 5: R >= R_mp(Shue 1998, OMNI Pd and Bz at the same minute) - distance_margin (R_E); no outer limit.
+distance_margin = 5.0
+
+# Rule 4, Cluster only (stage 3 spec §5). cis_mode 255 (no mode sample within 5 s) is always rejected.
+[cis_modes]
+msp = [6, 8, 9, 10, 11, 12, 13, 14]
+msh = [6, 8, 9, 10, 11, 12, 13, 14]
+sw = [0, 1, 2, 3, 4, 5]
+
+# Rule 6: points at or after these times are rejected (ARTEMIS orbits).
+[artemis_end]
+THB = "2010-01-01T00:00"
+THC = "2010-01-01T00:00"
+
+[report]
+# Foreshock check (spec §3): MSH points with R > R_bs(Jelinek 2012) + foreshock_margin are counted.
+foreshock_margin = 10.0
