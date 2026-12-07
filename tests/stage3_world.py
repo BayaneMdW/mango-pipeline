@@ -11,6 +11,7 @@ import pytest
 
 from mango_pipeline.config import PipelineParams, Stage3Config, load_params, load_stage3
 from mango_pipeline.stages.labels import build_label_files
+from mango_pipeline.stages.omni import month_paths as omni_month_paths
 from mango_pipeline.stages.spacecraft import month_paths
 
 FIXTURE_CIS = Path(__file__).parent / "fixtures" / "cis" / "C1_CP_CIS_MODES_2005-01-10.tgz"
@@ -27,7 +28,8 @@ REGION_OF_HOUR = [0, 1, 2]
 
 def write_month(params: PipelineParams, sc: str, day: str, hours: int) -> None:
     """A stage 1+2 month file with 5 s rows for ``hours`` hours from ``day``: features separable by
-    region (Np 0.5 / 20 / 5, |V| 0 / 200 / 400)."""
+    region (Np 0.5 / 20 / 5, |V| 0 / 200 / 400). Position: θ 0.3 rad, R 8 / 12 / 16 R_E by region,
+    except from hour 9 on, where R = 3 R_E (inside any magnetopause: the stage 4 distance rule)."""
     t0 = np.datetime64(day, "ns")
     n = hours * 720
     t = t0 + np.arange(n) * np.timedelta64(5, "s") + np.timedelta64(2500, "ms")
@@ -46,6 +48,8 @@ def write_month(params: PipelineParams, sc: str, day: str, hours: int) -> None:
             "Vy": rng.normal(size=n),
             "Vz": rng.normal(size=n),
             "Tp": np.array([1e7, 1e6, 1e5])[region],
+            "R": np.where(np.arange(n) >= 9 * 720, 3.0, 8.0 + 4.0 * region),
+            "theta": np.full(n, 0.3),
         }
     )
     parquet, js = month_paths(params.output_root, sc, day[:7])
@@ -98,3 +102,50 @@ def world(tmp_path: Path) -> tuple[Stage3Config, PipelineParams]:
     )
     build_label_files(cfg, params)
     return cfg, params
+
+
+def write_omni(
+    params: PipelineParams, month: str, pd: list[float], bz: list[float], filled: list[bool]
+):
+    t0 = np.datetime64(f"{month}-01T00:00", "ns")
+    t = t0 + np.arange(len(pd)) * np.timedelta64(60, "s")
+    df = pl.DataFrame(
+        {
+            "time": pl.Series(t).dt.replace_time_zone("UTC"),
+            "Pressure": pd,
+            "Bz": bz,
+            "filled": filled,
+        }
+    )
+    parquet, js = omni_month_paths(params.output_root, month)
+    parquet.parent.mkdir(parents=True, exist_ok=True)
+    df.write_parquet(parquet)
+    js.write_text(json.dumps({"n_rows": df.height, "month": month}))
+
+
+def write_classes(
+    params: PipelineParams, sc: str, month: str, p: float = 0.95, cis_mode: int | None = None
+) -> None:
+    """A stage 3 month for the stage 1+2 month written by ``write_month``: class = the hour's region,
+    probability ``p`` for it."""
+    from mango_pipeline.stages.classify import class_paths
+
+    src = pl.read_parquet(month_paths(params.output_root, sc, month)[0], columns=["time"])
+    n = src.height
+    region = np.array([REGION_OF_HOUR[h % 3] for h in range(n // 720 + 1)]).repeat(720)[:n]
+    proba = np.full((n, 3), (1 - p) / 2, dtype=np.float32)
+    proba[np.arange(n), region] = p
+    df = pl.DataFrame(
+        {
+            "time": src["time"],
+            "class": pl.Series(region, dtype=pl.UInt8),
+            "p_msp": proba[:, 0],
+            "p_msh": proba[:, 1],
+            "p_sw": proba[:, 2],
+            "cis_mode": pl.Series([cis_mode] * n, dtype=pl.UInt8),
+        }
+    )
+    parquet, js = class_paths(params.output_root, sc, month)
+    parquet.parent.mkdir(parents=True, exist_ok=True)
+    df.write_parquet(parquet)
+    js.write_text(json.dumps({"n_rows": n, "p": p, "cis_mode": cis_mode}))

@@ -5,32 +5,12 @@ import json
 from pathlib import Path
 
 import numpy as np
-import polars as pl
 import pytest
+from stage3_world import write_omni
 
 from mango_pipeline import cli
 from mango_pipeline.config import OmniConfig, PipelineParams, load_omni, load_params
-from mango_pipeline.stages.omni import month_paths
 from mango_pipeline.stages.omni_means import build_means, load_means, omni_months
-
-
-def write_omni(
-    params: PipelineParams, month: str, pd: list[float], bz: list[float], filled: list[bool]
-):
-    t0 = np.datetime64(f"{month}-01T00:00", "ns")
-    t = t0 + np.arange(len(pd)) * np.timedelta64(60, "s")
-    df = pl.DataFrame(
-        {
-            "time": pl.Series(t).dt.replace_time_zone("UTC"),
-            "Pressure": pd,
-            "Bz": bz,
-            "filled": filled,
-        }
-    )
-    parquet, js = month_paths(params.output_root, month)
-    parquet.parent.mkdir(parents=True, exist_ok=True)
-    df.write_parquet(parquet)
-    js.write_text(json.dumps({"n_rows": df.height, "month": month}))
 
 
 @pytest.fixture
