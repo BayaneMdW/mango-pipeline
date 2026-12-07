@@ -160,7 +160,7 @@ spacecraft across region changes.
   dayside MSP target.
 
 
-## 9. Implementation choices (plan `2026-12-07-stage5-plan.md`, P1–P6; Default)
+## 9. Implementation choices (plan `2026-12-07-stage5-plan.md`, P1–P6; Decided by Bayane, 2026-12-07)
 
 - **P1 Output files:** stage 5 writes its own month files `pairing/sc=/year=/YYYY-MM.parquet` (`time`, `lag`
   float32 s, `pairing_fallback`, `omni_Bx … omni_clock`, `omni_filled`), joined on `time` (as stages 3–4).
@@ -197,4 +197,30 @@ spacecraft across region changes.
 - Paired with a gap-filled OMNI minute: ~19–20 %, equal to OMNI's own filled share (20.6 % in 2015, 20.4 %
   in 2017).
 - Negative SW lags are expected: SW points sunward of the bow shock nose get later OMNI.
-- Not done yet: the v1 `*_OMNI_safran.pkl` comparison (§6, diagnostic).
+
+### Comparison with v1 (2026-12-07, code `b9301c3`; diagnostic, report only)
+
+- **Source:** v1's served `Magnetosheath_dataset.pkl` and `Magnetosphere_dataset.pkl` (the 11 OMNI columns and
+  `SW_pairing`), extracted read-only to `kaa:~/MANGO_pipeline/v1_pairing/{MSH,MSP}.parquet`; v1 time + 2.5 s
+  (stage 4 spec §6). The `*_OMNI_safran.pkl` files of §1/§6 are per spacecraft under
+  `These/Datasets/Preprocessed_data/`, not in `Articles/5_dataset`; the served tables were used instead.
+- **Method:** v1 stored no lag. For each matched point, v1's OMNI minute is the minute nearest ours (± 20 min)
+  whose Bz, Np, Vx equal v1's values (tolerances 0.005, 0.005, 0.05). Δ = v1 minute − ours; Δ > 0 means v1
+  used later OMNI (a shorter lag).
+
+| v1 region | v1 points | v1 paired | we paired | both | Δ = 0 | Δ = +1 | Δ = −1 | \|Δ\| ≥ 2 | no exact match |
+|---|---|---|---|---|---|---|---|---|---|
+| MSH | 1,383,845 | 90.5 % | 91.1 % | 1,217,345 | 23.6 % | 16.7 % | 0.0 % | 0.0 % | 59.7 % |
+| MSP | 2,004,186 | 83.8 % | 85.0 % | 1,633,469 | 36.7 % | 11.9 % | 2.2 % | 0.0 % | 49.3 % |
+
+- Where v1's minute is found, it is ours or the next one, never further (found points: MSH 59 % Δ = 0, 41 %
+  Δ = +1; MSP 72 % / 23 % / 4 % Δ = −1). Main source of Δ = +1: v1 read a 5 s nearest copy of OMNI, i.e. the
+  minute whose **start** is nearest t − lag; we read the minute **containing** t − lag (§4), so v1 lands one
+  minute later about half the time. Smaller contributions: v1's first-guess sign bug and the new MSP target.
+- "No exact match" (50–60 %) is a difference in OMNI **values**, not in lags: on THA 2015-03 MSH the unmatched
+  values are close to, but not equal to, the minutes around ours (e.g. Np 13.49 vs 13.41), with the minute
+  structure intact; B and plasma differ independently (match 71 % and 66–68 %); interpolation explains 0.2 %;
+  gap-filled minutes are barely over-represented. Likely cause: the product, v1 used `OMNI_HRO_1MIN` (its 2021
+  copy `OMNI_data_5S_2000_2021.pkl`) and we use `OMNI_HRO2_1MIN` (stage 1–2 spec §8), plus OMNI reprocessing
+  since 2021. Not proven (v1's 5 s file not opened).
+- Paired shares agree: v1 90.5 % / 83.8 %, ours 91.1 % / 85.0 %.
