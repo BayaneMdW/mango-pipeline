@@ -51,7 +51,7 @@ def write_month(params: PipelineParams, sc: str, day: str, hours: int) -> None:
             "R": np.where(np.arange(n) >= 9 * 720, 3.0, 8.0 + 4.0 * region),
             "theta": np.full(n, 0.3),
         }
-    )
+    ).with_columns(X=pl.col("R") * np.cos(0.3))
     parquet, js = month_paths(params.output_root, sc, day[:7])
     parquet.parent.mkdir(parents=True, exist_ok=True)
     df.write_parquet(parquet)

@@ -273,6 +273,52 @@ def select(*, sc: str, year: int, month: list[int] | None = None, force: bool = 
     return _report(sc, results)
 
 
+@app.command
+def pair(*, sc: str, year: int, month: list[int] | None = None, force: bool = False) -> int:
+    """Pair every point of one spacecraft for one year (or some months) with the OMNI solar wind:
+    ``lag`` and ``pairing_fallback`` on every row, ``omni_*`` on MSH and MSP rows (stage 5).
+    Needs the stage 3 and stage 4 months and ``omni-means``.
+
+    Parameters
+    ----------
+    sc
+        Spacecraft: THA, THB, THC, THD, THE, C1, C3, MMS1 or DS1.
+    year
+        Year to pair.
+    month
+        Only these months (1–12); repeat the option for several.
+    force
+        Redo months whose output is already current.
+    """
+    _setup_logging()
+    from mango_pipeline.config import load_stage5
+    from mango_pipeline.science.boundaries import SHUE1998, shue1998
+    from mango_pipeline.stages.omni_means import load_means
+    from mango_pipeline.stages.pair import run_pair
+
+    if sc not in SPACECRAFT:
+        return _error(f"unknown spacecraft {sc!r}; expected one of {', '.join(SPACECRAFT)}")
+    if month is not None and not all(1 <= m <= 12 for m in month):
+        return _error(f"--month must be in 1..12, got {month}")
+    params = load_params()
+    try:
+        means = load_means(params)
+    except FileNotFoundError as exc:
+        return _error(str(exc))
+    results = run_pair(
+        sc,
+        year,
+        cfg=load_stage5(),
+        params=params,
+        means=means,
+        model=shue1998,
+        model_name=SHUE1998,
+        months=month,
+        force=force,
+    )
+    return _report(sc, results)
+
+
 @app.command(name="select-report")
 def select_report(*, sc: list[str] | None = None, year: list[int] | None = None) -> int:
     """Stage 4 selection report over the selected months on disk.
