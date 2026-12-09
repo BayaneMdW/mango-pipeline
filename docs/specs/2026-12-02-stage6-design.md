@@ -52,6 +52,10 @@ and the stage 3 models are trained on 1-min means.
    [t − 5, t + 5] min the class series makes **one clean step** between the two regions (monotonic, the other
    region's minutes masked as in v1), **≥ 9 of the 11 minutes** are classified, and the **mean probability**
    of the predicted classes is **≥ 0.85**.
+   - **Note (2026-12-09):** v1 as it ran required **all 11 minutes**: its `len(dropna) ≥ 9` test is
+     followed by a centred rolling sum (pandas `min_periods` = window) and `is_monotonic`, which both fail
+     on any empty or masked minute (checked with pandas on kaa). **Bayane kept 9 of 11** (config
+     `min_minutes`); the crossing minute t and t − 1 must both be classified, so the step is located.
 4. Crossing position: the mean position over the crossing minute.
 5. Training cuts (v1): X ≥ −20 R_E; BS crossings **R ≥ 6.5 R_E** (v1: R > 7).
 
@@ -148,6 +152,22 @@ Needed by stage 8's clipping margins (stage 8 spec §5).
 - First estimate on v1's crossings: MP a = 0.52 ± 0.01, b = 0.43 ± 0.02 R_E (overall RMSE 0.77); BS
   a = 0.64 ± 0.02, b = 0.70 ± 0.05 R_E (overall 0.99). Reduced χ² 2–3; the BS error beyond 90° exceeds the
   fit.
+
+## 10. First crossing counts (2026-12-09)
+
+Run on kaa over 105 spacecraft-months (THA, THB, THD, THE, MMS1, DS1; no Cluster, CSA down). OMNI
+only for 2015 and 2017; elsewhere the pre-cuts used the dataset means of Pd and Bz.
+
+| p_min | MP | BS |
+|---|---|---|
+| 0.80 | 6,611 | 3,357 |
+| **0.85** (kept) | **6,355** | **3,292** |
+| 0.90 | 5,686 | 3,130 |
+| v1, same months | 6,230 | 3,433 |
+
+- 9 rather than 11 minutes adds about 1.8% of crossings for both boundaries.
+- The training cuts (§3.5) remove 1–2%.
+- p_min stays 0.85 (Bayane).
 
 ## Notes
 
