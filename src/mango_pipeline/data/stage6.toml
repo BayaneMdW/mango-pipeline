@@ -1,0 +1,11 @@
+# Stage 6: boundary crossings and models (docs/specs/2026-12-02-stage6-design.md; plan
+# 2026-12-09-stage6-plan.md). THB/THC end: stage4.toml artemis_end. Lag: stage5.toml.
+
+[detection]  # spec §3
+window_min = 5            # window [t - 5, t + 5] minutes around the crossing minute t
+min_minutes = 9           # of the 11 window minutes classified in the two regions (Q1, Bayane 2026-12-09)
+p_min = 0.85              # mean probability of the window's predicted classes
+median_max_gap_s = 60     # the 3-point class median never spans a gap (Q3)
+mp_margin = 5.0           # R_E, pre-cut R >= R_Shue1998 - mp_margin
+bs_margin = 10.0          # R_E, pre-cut R <= R_Jelinek2012 + bs_margin
+cis_modes = [5, 6, 8, 9, 10, 11, 12, 13, 14]  # Cluster minutes kept (stage 3 training modes)

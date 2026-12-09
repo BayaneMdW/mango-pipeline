@@ -392,3 +392,61 @@ def stage5_from_dict(raw: dict[str, Any]) -> Stage5Config:
 
 def load_stage5() -> Stage5Config:
     return stage5_from_dict(_read("stage5.toml"))
+
+
+# ---- stage 6 (docs/specs/2026-12-02-stage6-design.md) ----
+
+
+@dataclass(frozen=True)
+class Stage6Detection:
+    window_min: int  # minutes each side of the crossing minute
+    min_minutes: int  # of the 2·window_min + 1 window minutes, classified in the two regions
+    p_min: float
+    median_max_gap: np.timedelta64
+    mp_margin: float  # R_E
+    bs_margin: float  # R_E
+    cis_modes: tuple[int, ...]
+
+    def as_dict(self) -> dict[str, Any]:
+        d = dataclasses.asdict(self)
+        d["median_max_gap"] = int(self.median_max_gap.astype("timedelta64[s]").astype(np.int64))
+        d["cis_modes"] = list(self.cis_modes)
+        return d
+
+
+@dataclass(frozen=True)
+class Stage6Config:
+    detection: Stage6Detection
+
+    def as_dict(self) -> dict[str, Any]:
+        return {"detection": self.detection.as_dict()}
+
+
+def stage6_from_dict(raw: dict[str, Any]) -> Stage6Config:
+    d = raw["detection"]
+    win = int(d["window_min"])
+    if win < 1:
+        raise ValueError(f"detection.window_min must be >= 1, got {win}")
+    n = int(d["min_minutes"])
+    if not 2 <= n <= 2 * win + 1:
+        raise ValueError(f"detection.min_minutes must be in [2, {2 * win + 1}], got {n}")
+    p = float(d["p_min"])
+    if not 0 <= p <= 1:
+        raise ValueError(f"detection.p_min must be in [0, 1], got {p}")
+    gap = int(d["median_max_gap_s"])
+    if gap < 60:
+        raise ValueError(f"detection.median_max_gap_s must be >= 60, got {gap}")
+    det = Stage6Detection(
+        window_min=win,
+        min_minutes=n,
+        p_min=p,
+        median_max_gap=np.timedelta64(gap, "s"),
+        mp_margin=float(d["mp_margin"]),
+        bs_margin=float(d["bs_margin"]),
+        cis_modes=tuple(int(m) for m in d["cis_modes"]),
+    )
+    return Stage6Config(det)
+
+
+def load_stage6() -> Stage6Config:
+    return stage6_from_dict(_read("stage6.toml"))
