@@ -45,7 +45,9 @@ def v1_counts(cfg: Stage6Config, boundary: str, months: list[str]) -> pl.DataFra
         .select(
             pl.col("SC").replace(cfg.v1.sc_names).alias("sc"),
             pl.col("time").dt.year().alias("year"),
+            pl.col("time").dt.strftime("%Y-%m").alias("month"),
         )
+        .filter((pl.col("sc") + "/" + pl.col("month")).is_in(months))
         .group_by("sc", "year")
         .len("v1")
     )

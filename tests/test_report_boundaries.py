@@ -18,11 +18,11 @@ def test_report(params, tmp_path):  # noqa: F811
     pl.DataFrame(
         {
             "time": pl.Series(
-                ["2015-03-02 00:00", "2015-04-01 00:00", "2010-01-01 00:00"]
+                ["2015-03-02 00:00", "2015-04-01 00:00", "2010-01-01 00:00", "2015-11-01 00:00"]
             ).str.to_datetime(),
-            "SC": ["THA", "THA", "THA"],
-            "X": [10.0] * 3,
-            "R": [10.0] * 3,
+            "SC": ["THA"] * 4,
+            "X": [10.0] * 4,
+            "R": [10.0] * 4,
         }
     ).write_parquet(v1dir / "MP.parquet")
     cfg = dataclasses.replace(TINY, v1=V1Crossings(v1dir, {"MMS": "MMS1"}))
