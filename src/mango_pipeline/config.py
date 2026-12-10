@@ -416,13 +416,27 @@ class Stage6Detection:
 
 
 @dataclass(frozen=True)
+class Stage6Groups:
+    angle_deg: float
+    pd_rel: float
+    clock_deg: float
+    cone_deg: float
+    max_dt_h: float
+
+
+@dataclass(frozen=True)
 class Stage6Config:
     detection: Stage6Detection
     tilt_grid: np.timedelta64
+    groups: Stage6Groups
 
     def as_dict(self) -> dict[str, Any]:
         grid = int(self.tilt_grid.astype("timedelta64[m]").astype(np.int64))
-        return {"detection": self.detection.as_dict(), "inputs": {"tilt_grid_min": grid}}
+        return {
+            "detection": self.detection.as_dict(),
+            "inputs": {"tilt_grid_min": grid},
+            "groups": dataclasses.asdict(self.groups),
+        }
 
 
 def stage6_from_dict(raw: dict[str, Any]) -> Stage6Config:
@@ -455,7 +469,12 @@ def stage6_from_dict(raw: dict[str, Any]) -> Stage6Config:
         bs_margin=float(d["bs_margin"]),
         cis_modes=tuple(int(m) for m in d["cis_modes"]),
     )
-    return Stage6Config(det, np.timedelta64(grid, "m"))
+    g = raw["groups"]
+    groups = Stage6Groups(**{k: float(g[k]) for k in Stage6Groups.__dataclass_fields__})
+    for k, v in dataclasses.asdict(groups).items():
+        if not v > 0:
+            raise ValueError(f"groups.{k} must be > 0, got {v}")
+    return Stage6Config(det, np.timedelta64(grid, "m"), groups)
 
 
 def load_stage6() -> Stage6Config:

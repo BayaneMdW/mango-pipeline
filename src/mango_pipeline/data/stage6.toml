@@ -13,3 +13,10 @@ cis_modes = [5, 6, 8, 9, 10, 11, 12, 13, 14]  # Cluster minutes kept (stage 3 tr
 
 [inputs]  # spec §5
 tilt_grid_min = 10        # spacepy tilt on this grid, linearly interpolated (Q8)
+
+[groups]  # spec §6: two crossings are linked when all hold; links are chained
+angle_deg = 10.0          # great-circle angle between their directions
+pd_rel = 0.2              # |Pd1 - Pd2| <= pd_rel * (Pd1 + Pd2) / 2 (Q9)
+clock_deg = 45.0          # clock angle difference, wrapped at ±180°
+cone_deg = 30.0           # cone angle difference
+max_dt_h = 4.0            # hours apart
