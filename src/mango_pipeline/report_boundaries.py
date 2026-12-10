@@ -32,8 +32,9 @@ def _table(header: list[str], rows: list[list[str]]) -> list[str]:
     ]
 
 
-def v1_counts(cfg: Stage6Config, boundary: str) -> pl.DataFrame | None:
-    """v1's crossings per (sc, year), our spacecraft names; None when not configured or absent."""
+def v1_counts(cfg: Stage6Config, boundary: str, months: list[str]) -> pl.DataFrame | None:
+    """v1's crossings per (sc, year) in the searched ``months`` ("SC/YYYY-MM"), our spacecraft
+    names; None when not configured or absent."""
     if cfg.v1 is None:
         return None
     path = cfg.v1.crossings_dir / f"{boundary.upper()}.parquet"
@@ -72,7 +73,7 @@ def boundary_section(cfg: Stage6Config, vdir: Path, boundary: str) -> list[str]:
         .agg(pl.len().alias("n"), pl.col("excluded").is_null().sum().alias("used"))
         .sort("sc", "year")
     )
-    v1 = v1_counts(cfg, boundary)
+    v1 = v1_counts(cfg, boundary, list(meta["crossing_months"]))
     if v1 is not None:
         per = per.join(v1, on=["sc", "year"], how="left")
     rows = [
@@ -92,8 +93,8 @@ def boundary_section(cfg: Stage6Config, vdir: Path, boundary: str) -> list[str]:
     else:
         lines += [
             "",
-            f"Totals over these spacecraft-years: {int(per['n'].sum()):,} here, "
-            f"{int(per['v1'].fill_null(0).sum()):,} in v1.",
+            f"v1 counted over the same {len(meta['crossing_months']):,} searched spacecraft-months. "
+            f"Totals: {int(per['n'].sum()):,} here, {int(per['v1'].fill_null(0).sum()):,} in v1.",
         ]
     lines += ["", "### 2. Left out of training", ""]
     ex = meta["counts"]["excluded"]

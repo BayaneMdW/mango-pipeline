@@ -28,7 +28,8 @@ def test_report(params, tmp_path):  # noqa: F811
     cfg = dataclasses.replace(TINY, v1=V1Crossings(v1dir, {"MMS": "MMS1"}))
     text = write_boundaries_report(params, cfg, tmp_path / "out").read_text()
     assert "## Magnetopause (`mp`)" in text and "Bow shock" not in text
-    assert "| THA | 2015 | 400 | 397 | 2 |" in text  # the 2010 v1 crossing is another year
+    # 2010 and 2015-11 are months not searched here
+    assert "| THA | 2015 | 400 | 397 | 2 |" in text
     assert "| omni_missing | 1 |" in text and "| training_cut | 1 |" in text
     assert "(adopted)" in text and "RMSE(θ) = a + b·(1 − cos θ)" in text
     assert "Pd (nPa)" in text and "clock (°)" in text

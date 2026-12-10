@@ -45,21 +45,29 @@ def boundary_models_dir(params: PipelineParams, boundary: str) -> Path:
     return params.output_root / "models" / "boundaries" / boundary
 
 
-def crossing_files(root: Path) -> list[Path]:
-    return sorted((root / "crossings").glob("sc=*/year=*/*.parquet"))
+def crossing_months(root: Path) -> list[Path]:
+    """The JSON files of the searched crossing months (with or without crossings), failed ones left
+    out."""
+    out = []
+    for js in sorted((root / "crossings").glob("sc=*/year=*/*.json")):
+        if json.loads(js.read_text("utf-8")).get("error") is None:
+            out.append(js)
+    return out
 
 
 def read_crossings(root: Path, boundary: str) -> tuple[pl.DataFrame, dict[str, str]]:
     """Every crossing of ``boundary`` on disk with its spacecraft, sorted by time; and the checksums
-    of the month JSON files read (the inputs of the training)."""
+    of every searched month's JSON, ``{"SC/YYYY-MM": sha256}`` (the inputs of the training; months
+    without crossings included, so the report can compare with v1 over the same months)."""
     parts: list[pl.DataFrame] = []
     sums: dict[str, str] = {}
-    for f in crossing_files(root):
-        sc = f.parts[-3].removeprefix("sc=")
-        js = f.with_suffix(".json")
-        sums[f"{sc}/{f.stem}"] = sha256_file(js) if js.exists() else ""
-        df = pl.read_parquet(f).filter(pl.col("boundary") == boundary)
-        parts.append(df.with_columns(pl.lit(sc).alias("sc")))
+    for js in crossing_months(root):
+        sc = js.parts[-3].removeprefix("sc=")
+        sums[f"{sc}/{js.stem}"] = sha256_file(js)
+        f = js.with_suffix(".parquet")
+        if f.exists():
+            df = pl.read_parquet(f).filter(pl.col("boundary") == boundary)
+            parts.append(df.with_columns(pl.lit(sc).alias("sc")))
     if not parts:
         raise FileNotFoundError("no crossing month found; run `mango-pipeline crossings` first")
     return pl.concat(parts, how="vertical_relaxed").sort("time", "sc"), sums
