@@ -110,3 +110,11 @@ def test_crossings_errors(monkeypatch, tmp_path, capsys):
     # no omni/means.json in an empty output root
     assert run("crossings", "--sc", "THA", "--year", "2015") == 2
     assert "means" in capsys.readouterr().err
+
+
+def test_train_boundaries_errors(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("MANGO_PIPELINE_OUTPUT", str(tmp_path))
+    assert run("train-boundaries", "--boundary", "xx") == 2
+    assert run("train-boundaries", "--jobs", "0") == 2
+    assert run("train-boundaries") == 2
+    assert "crossings" in capsys.readouterr().err

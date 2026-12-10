@@ -425,10 +425,28 @@ class Stage6Groups:
 
 
 @dataclass(frozen=True)
+class Stage6Training:
+    x_min: float
+    bs_r_min: float
+    seed: int
+    n_splits: int
+    test_size: float
+    n_folds: int
+    gbr: dict[str, Any]  # GradientBoostingRegressor settings besides n_estimators and random_state
+    trees: dict[str, int]  # boundary -> v1's number of trees
+    check_trees: int
+    check_depth: int
+    theta_bin_deg: float
+    theta_min_n: int
+    n_boot: int
+
+
+@dataclass(frozen=True)
 class Stage6Config:
     detection: Stage6Detection
     tilt_grid: np.timedelta64
     groups: Stage6Groups
+    training: Stage6Training
 
     def as_dict(self) -> dict[str, Any]:
         grid = int(self.tilt_grid.astype("timedelta64[m]").astype(np.int64))
@@ -436,6 +454,7 @@ class Stage6Config:
             "detection": self.detection.as_dict(),
             "inputs": {"tilt_grid_min": grid},
             "groups": dataclasses.asdict(self.groups),
+            "training": dataclasses.asdict(self.training),
         }
 
 
@@ -474,7 +493,29 @@ def stage6_from_dict(raw: dict[str, Any]) -> Stage6Config:
     for k, v in dataclasses.asdict(groups).items():
         if not v > 0:
             raise ValueError(f"groups.{k} must be > 0, got {v}")
-    return Stage6Config(det, np.timedelta64(grid, "m"), groups)
+    t = raw["training"]
+    training = Stage6Training(
+        x_min=float(t["x_min"]),
+        bs_r_min=float(t["bs_r_min"]),
+        seed=int(t["seed"]),
+        n_splits=int(t["n_splits"]),
+        test_size=float(t["test_size"]),
+        n_folds=int(t["n_folds"]),
+        gbr=dict(t["gbr"]),
+        trees={k: int(v) for k, v in t["trees"].items()},
+        check_trees=int(t["check_trees"]),
+        check_depth=int(t["check_depth"]),
+        theta_bin_deg=float(t["theta_bin_deg"]),
+        theta_min_n=int(t["theta_min_n"]),
+        n_boot=int(t["n_boot"]),
+    )
+    if set(training.trees) != {"mp", "bs"}:
+        raise ValueError(f"training.trees must give mp and bs, got {sorted(training.trees)}")
+    if any(training.check_trees < n for n in training.trees.values()):
+        raise ValueError("training.check_trees must be >= the v1 number of trees")
+    if not 0 < training.test_size < 1 or training.n_splits < 1 or training.n_folds < 2:
+        raise ValueError("training: need 0 < test_size < 1, n_splits >= 1, n_folds >= 2")
+    return Stage6Config(det, np.timedelta64(grid, "m"), groups, training)
 
 
 def load_stage6() -> Stage6Config:

@@ -372,6 +372,38 @@ def crossings(*, sc: str, year: int, month: list[int] | None = None, force: bool
     return _report(sc, results)
 
 
+@app.command(name="train-boundaries")
+def train_boundaries(*, boundary: list[str] | None = None, jobs: int = 1) -> int:
+    """Train the magnetopause and bow shock models on every crossing month on disk (stage 6b):
+    grouped splits, hyperparameter check, out-of-fold RMSE(θ), then the served model.
+
+    Parameters
+    ----------
+    boundary
+        Only these boundaries: mp, bs (repeat the option). Default both.
+    jobs
+        Parallel fits (joblib processes).
+    """
+    _setup_logging()
+    from mango_pipeline.config import load_stage6
+    from mango_pipeline.stages.boundary_models import BOUNDARIES, train_boundary
+
+    todo = boundary or list(BOUNDARIES)
+    if bad := [b for b in todo if b not in BOUNDARIES]:
+        return _error(f"unknown boundary {bad}; expected mp or bs")
+    if jobs < 1:
+        return _error(f"--jobs must be >= 1, got {jobs}")
+    params = load_params()
+    cfg = load_stage6()
+    for b in todo:
+        try:
+            vdir = train_boundary(cfg, params, b, n_jobs=jobs)
+        except (FileNotFoundError, ValueError) as exc:
+            return _error(str(exc))
+        print(f"{b} {vdir}")
+    return 0
+
+
 @app.command(name="pair-report")
 def pair_report(*, sc: list[str] | None = None, year: list[int] | None = None) -> int:
     """Stage 5 pairing report over the paired months on disk.

@@ -20,3 +20,18 @@ pd_rel = 0.2              # |Pd1 - Pd2| <= pd_rel * (Pd1 + Pd2) / 2 (Q9)
 clock_deg = 45.0          # clock angle difference, wrapped at ±180°
 cone_deg = 30.0           # cone angle difference
 max_dt_h = 4.0            # hours apart
+
+[training]  # spec §3.5 cuts, §7 training and evaluation, §9 RMSE(θ)
+x_min = -20.0             # R_E, crossings kept at X >= x_min
+bs_r_min = 6.5            # R_E, bow shock crossings kept at R >= bs_r_min
+seed = 0                  # splits, folds, bootstrap and model random_state
+n_splits = 50             # random grouped splits for the scores
+test_size = 0.1           # share of the groups held out per split
+n_folds = 10              # grouped cross-validation for out-of-fold predictions (§9)
+gbr = { max_depth = 10, max_features = 10, learning_rate = 0.025, min_samples_split = 5 }
+trees = { mp = 2000, bs = 1500 }   # v1's
+check_trees = 3000        # hyperparameter check: v1, check_trees, check_depth, both (§7)
+check_depth = 12
+theta_bin_deg = 10.0      # RMSE(θ) bins (§9)
+theta_min_n = 30          # crossings per bin
+n_boot = 200              # group bootstrap draws per bin

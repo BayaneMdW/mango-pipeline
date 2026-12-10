@@ -42,6 +42,7 @@ def test_config():
         "detection": {**DET.as_dict(), "median_max_gap_s": 60},
         "inputs": {"tilt_grid_min": 10},
         "groups": dataclasses.asdict(load_stage6().groups),
+        "training": dataclasses.asdict(load_stage6().training),
     }
     raw["detection"]["min_minutes"] = 12
     with pytest.raises(ValueError, match="min_minutes"):
