@@ -169,6 +169,35 @@ only for 2015 and 2017; elsewhere the pre-cuts used the dataset means of Pd and 
 - The training cuts (§3.5) remove 1–2%.
 - p_min stays 0.85 (Bayane).
 
+### Plan defaults Q2–Q10 (Bayane, 2026-12-09)
+
+Accepted as written in `docs/specs/2026-12-09-stage6-plan.md` (Bayane's "continue" to the implementation
+tab). Departures from v1: the class median never runs across data gaps (Q3). The model takes the tilt in
+radians (Q8; the distributed `tilt` stays in degrees). "Pd within ±20%" is relative to the pair's mean (Q9).
+
+## 11. First training run (2026-12-10, partial)
+
+Code: Tasks 1–6 on `feat/stage6` up to `7b7d7f0`; commands `crossings`, `train-boundaries`,
+`boundaries-report`. Report: `kaa:~/MANGO_pipeline/output/reports/boundaries/20261210T102805/report.md`.
+Crossing files also carry `precut_mp` and `precut_bs`: each crossing's distance (R_E) to the two pre-cut
+limits.
+
+- **Crossings** (same 105 spacecraft-months as §10): MP 6,354 (v1 6,230), BS 3,292 (v1 3,433). Close per
+  spacecraft-year; largest gap MMS1 BS 2017–2019, 580 vs 718.
+- **OMNI** exists only for 2015 and 2017 (CDAWeb down), so crossings in other years have fallback lags and
+  are excluded (MP 4,431, BS 2,472). Trained on **MP 1,839 crossings (1,100 groups), BS 745 (389)**.
+- **Scores** (50 grouped splits, v1 settings): MP RMSE 0.69 ± 0.12 R_E, BS 0.71 ± 0.25.
+  RMSE(θ): MP a = 0.48 ± 0.02, b = 0.31 ± 0.05 (reduced χ² 4.9); BS a = 0.41 ± 0.03, b = 0.56 ± 0.16.
+  Too few crossings to judge; not used for stage 8 yet.
+- **Pre-cuts barely bite:** 0.7% of MP crossings within 1 R_E of R_Shue − 5, 0.7% within 1 R_E of
+  X = −20; BS ≤ 0.1%.
+- **Hyperparameter check (§7) cannot discriminate as specified:** with depth 10 and min_samples_split 5 the
+  training MSE reaches 1e-6 R_E² by tree 1,000; trees 2,001–3,000 change predictions by ≤ 4e-5 R_E; test
+  RMSE is flat from ~500 trees (one MP split: 0.4968 at 500, 0.4962 at 2,000). "3000 trees" equals v1;
+  only depth 12 is a real variant. **Open design point.**
+- **Needed for the real training:** stage 1+2 for every month (only the labelled months exist), OMNI for
+  all years (CDAWeb), Cluster (CSA).
+
 ## Notes
 
 - spacepy 0.7's IGRF coefficients end on 2025-01-01; later times use the 2025 dipole (warning). This affects
