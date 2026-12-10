@@ -73,6 +73,7 @@ def test_crossings_month(world):
         assert c in df.columns
     # position: the crossing minute's mean, i.e. the new region's R
     assert mp["R"].to_numpy() == pytest.approx(12.0) and bs["R"].to_numpy() == pytest.approx(16.0)
+    assert mp["precut_mp"].to_numpy() == pytest.approx(12.0 - (10.0 - 5.0))  # flat MP 10, margin 5
     # lag to the crossing X with Vx 400 km/s and BSN_x 13 R_E (constant OMNI)
     re = params.re_km
     assert mp["lag"][0] == pytest.approx((13 - 12 * np.cos(0.3)) * re / 400, rel=1e-6)
@@ -145,10 +146,10 @@ def test_cluster_needs_stage3(world):
 def test_precut():
     t = pl.Series(np.array(["2009-12-31T23:59", "2010-01-01T00:00"], dtype="datetime64[ns]"))
     m = pl.DataFrame({"time": t, "R": [12.0, 12.0], "theta": [0.3, 0.3]})
-    assert precut(m, None, MEANS, CFG6, None, flat).tolist() == [True, True]
+    assert precut(m, None, MEANS, CFG6, None, flat)[0].tolist() == [True, True]
     end = np.datetime64("2010-01-01", "ns")
-    assert precut(m, None, MEANS, CFG6, end, flat).tolist() == [True, False]
+    assert precut(m, None, MEANS, CFG6, end, flat)[0].tolist() == [True, False]
     m = m.with_columns(R=pl.Series([4.99, 5.0]))  # flat MP 10 - 5
-    assert precut(m, None, MEANS, CFG6, None, flat).tolist() == [False, True]
+    assert precut(m, None, MEANS, CFG6, None, flat)[0].tolist() == [False, True]
     m = m.with_columns(R=pl.Series([60.0, 60.0]))  # beyond Jelínek + 10
-    assert not precut(m, None, MEANS, CFG6, None, flat).any()
+    assert not precut(m, None, MEANS, CFG6, None, flat)[0].any()

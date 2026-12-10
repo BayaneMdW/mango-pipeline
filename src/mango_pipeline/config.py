@@ -442,11 +442,20 @@ class Stage6Training:
 
 
 @dataclass(frozen=True)
+class V1Crossings:
+    """v1's crossing lists reduced to (time, SC, X, R), for the stage 6 report."""
+
+    crossings_dir: Path
+    sc_names: dict[str, str]
+
+
+@dataclass(frozen=True)
 class Stage6Config:
     detection: Stage6Detection
     tilt_grid: np.timedelta64
     groups: Stage6Groups
     training: Stage6Training
+    v1: V1Crossings | None = None  # report only, not part of as_dict
 
     def as_dict(self) -> dict[str, Any]:
         grid = int(self.tilt_grid.astype("timedelta64[m]").astype(np.int64))
@@ -515,7 +524,16 @@ def stage6_from_dict(raw: dict[str, Any]) -> Stage6Config:
         raise ValueError("training.check_trees must be >= the v1 number of trees")
     if not 0 < training.test_size < 1 or training.n_splits < 1 or training.n_folds < 2:
         raise ValueError("training: need 0 < test_size < 1, n_splits >= 1, n_folds >= 2")
-    return Stage6Config(det, np.timedelta64(grid, "m"), groups, training)
+    v1 = None
+    if "v1" in raw:
+        r = raw["v1"]
+        v1 = V1Crossings(
+            crossings_dir=Path(
+                os.environ.get("MANGO_PIPELINE_V1_CROSSINGS") or str(r["crossings_dir"])
+            ),
+            sc_names=dict(r.get("sc_names", {})),
+        )
+    return Stage6Config(det, np.timedelta64(grid, "m"), groups, training, v1)
 
 
 def load_stage6() -> Stage6Config:

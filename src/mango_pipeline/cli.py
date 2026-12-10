@@ -404,6 +404,21 @@ def train_boundaries(*, boundary: list[str] | None = None, jobs: int = 1) -> int
     return 0
 
 
+@app.command(name="boundaries-report")
+def boundaries_report() -> int:
+    """Stage 6 training report of the served boundary models (``current``)."""
+    _setup_logging()
+    from mango_pipeline.config import load_stage6
+    from mango_pipeline.report_boundaries import write_boundaries_report
+
+    try:
+        path = write_boundaries_report(load_params(), load_stage6())
+    except FileNotFoundError as exc:
+        return _error(str(exc))
+    print(f"wrote {path}")
+    return 0
+
+
 @app.command(name="pair-report")
 def pair_report(*, sc: list[str] | None = None, year: list[int] | None = None) -> int:
     """Stage 5 pairing report over the paired months on disk.

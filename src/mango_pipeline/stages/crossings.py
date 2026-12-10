@@ -106,8 +106,10 @@ def precut(
     cfg6: Stage6Config,
     artemis_end: np.datetime64 | None,
     model: MagnetopauseModel,
-) -> np.ndarray:
-    """True where a minute passes the pre-cuts (spec §3.2), with the unshifted OMNI of the minute."""
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """``(ok, d_mp, d_bs)``: True where a minute passes the pre-cuts (spec §3.2), with the unshifted
+    OMNI of the minute; and the minute's distances (R_E) inside the two limits, R − (R_Shue − margin)
+    and (R_Jelínek + margin) − R (both ≥ 0 where it passes; for the report)."""
     t = minutes["time"]
     if omni is None:
         pd_ = bz = np.full(len(t), np.nan)
@@ -122,12 +124,12 @@ def precut(
     theta = minutes["theta"].to_numpy()
     r = minutes["R"].to_numpy()
     det = cfg6.detection
-    ok = (r >= np.asarray(model(theta, pd_, bz)) - det.mp_margin) & (
-        r <= jelinek2012(theta, pd_) + det.bs_margin
-    )
+    d_mp = r - (np.asarray(model(theta, pd_, bz)) - det.mp_margin)
+    d_bs = jelinek2012(theta, pd_) + det.bs_margin - r
+    ok = (d_mp >= 0) & (d_bs >= 0)
     if artemis_end is not None:
         ok &= t.to_numpy() < artemis_end
-    return ok
+    return ok, d_mp, d_bs
 
 
 def crossings_frame(
@@ -150,7 +152,9 @@ def crossings_frame(
     if rows.height == 0:
         return empty_frame()
     m = minute_means(rows, [*features, *POSITION], det.cis_modes if cluster else None)
-    m = m.filter(pl.Series(precut(m, omni, means, cfg6, artemis_end, model)))
+    ok, d_mp, d_bs = precut(m, omni, means, cfg6, artemis_end, model)
+    m = m.with_columns(pl.Series("precut_mp", d_mp), pl.Series("precut_bs", d_bs))
+    m = m.filter(pl.Series(ok))
     if m.height == 0:
         return empty_frame()
     proba = np.asarray(frozen.model.predict_proba(m.select(features).to_numpy()), dtype=float)
@@ -169,7 +173,7 @@ def crossings_frame(
         r = row_of[c.index[own]]
         parts.append(
             m[r]
-            .select(pl.col("time"), *POSITION)
+            .select(pl.col("time"), *POSITION, "precut_mp", "precut_bs")
             .with_columns(
                 pl.lit(boundary, dtype=BOUNDARY_ENUM).alias("boundary"),
                 pl.Series("outbound", c.outbound[own]),
@@ -243,7 +247,7 @@ def with_omni(
             "outbound": x["outbound"],
             "p_mean": x["p_mean"],
             "n_minutes": x["n_minutes"],
-            **{c: x[c] for c in ("X", "Y", "Z", "R")},
+            **{c: x[c] for c in ("X", "Y", "Z", "R", "precut_mp", "precut_bs")},
             "lag": lag,
             "pairing_fallback": fb,
             "omni_minute": o["minute"].dt.replace_time_zone("UTC"),

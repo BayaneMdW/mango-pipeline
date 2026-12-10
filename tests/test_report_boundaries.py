@@ -1,0 +1,43 @@
+"""Stage 6 training report (plan Task 6)."""
+
+import dataclasses
+
+import polars as pl
+import pytest
+from stage6_world import TINY, params  # noqa: F401  (fixture)
+
+from mango_pipeline.config import V1Crossings, load_params
+from mango_pipeline.report_boundaries import write_boundaries_report
+from mango_pipeline.stages.boundary_models import train_boundary
+
+
+def test_report(params, tmp_path):  # noqa: F811
+    train_boundary(TINY, params, "mp")
+    v1dir = tmp_path / "v1"
+    v1dir.mkdir()
+    pl.DataFrame(
+        {
+            "time": pl.Series(
+                ["2015-03-02 00:00", "2015-04-01 00:00", "2010-01-01 00:00"]
+            ).str.to_datetime(),
+            "SC": ["THA", "THA", "THA"],
+            "X": [10.0] * 3,
+            "R": [10.0] * 3,
+        }
+    ).write_parquet(v1dir / "MP.parquet")
+    cfg = dataclasses.replace(TINY, v1=V1Crossings(v1dir, {"MMS": "MMS1"}))
+    text = write_boundaries_report(params, cfg, tmp_path / "out").read_text()
+    assert "## Magnetopause (`mp`)" in text and "Bow shock" not in text
+    assert "| THA | 2015 | 400 | 397 | 2 |" in text  # the 2010 v1 crossing is another year
+    assert "| omni_missing | 1 |" in text and "| training_cut | 1 |" in text
+    assert "(adopted)" in text and "RMSE(θ) = a + b·(1 − cos θ)" in text
+    assert "Pd (nPa)" in text and "clock (°)" in text
+    # without v1
+    text = write_boundaries_report(params, TINY, tmp_path / "out2").read_text()
+    assert "v1 counts not available" in text
+
+
+def test_no_model(tmp_path):
+    p = dataclasses.replace(load_params(), output_root=tmp_path)
+    with pytest.raises(FileNotFoundError, match="train-boundaries"):
+        write_boundaries_report(p, TINY)

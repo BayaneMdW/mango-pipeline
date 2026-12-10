@@ -118,3 +118,9 @@ def test_train_boundaries_errors(monkeypatch, tmp_path, capsys):
     assert run("train-boundaries", "--jobs", "0") == 2
     assert run("train-boundaries") == 2
     assert "crossings" in capsys.readouterr().err
+
+
+def test_boundaries_report_without_model(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("MANGO_PIPELINE_OUTPUT", str(tmp_path))
+    assert run("boundaries-report") == 2
+    assert "train-boundaries" in capsys.readouterr().err

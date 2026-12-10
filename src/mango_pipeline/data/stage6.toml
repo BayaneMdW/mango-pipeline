@@ -35,3 +35,11 @@ check_depth = 12
 theta_bin_deg = 10.0      # RMSE(θ) bins (§9)
 theta_min_n = 30          # crossings per bin
 n_boot = 200              # group bootstrap draws per bin
+
+# Report only: v1's crossing lists reduced to (time, SC, X, R) Parquet files <crossings_dir>/{MP,BS}.parquet
+# (extracted read-only from kaa:/home/michotte/These/BS_MP_models/boundaries_models_with_ML/
+# *_crossings_V2.pkl; v1 time = start of the crossing minute). Env MANGO_PIPELINE_V1_CROSSINGS overrides
+# crossings_dir; skipped when the files are absent.
+[v1]
+crossings_dir = "/home/michotte/MANGO_pipeline/v1_crossings"
+sc_names = { MMS = "MMS1" }    # v1 name -> ours
