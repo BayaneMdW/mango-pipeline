@@ -38,7 +38,7 @@ def run(cls, boundary="mp", det=DET, **kw):
 
 def test_config():
     assert (DET.window_min, DET.min_minutes, DET.p_min) == (5, 9, 0.85)
-    raw = {"detection": {**DET.as_dict(), "median_max_gap_s": 60}}
+    raw = {"detection": {**DET.as_dict(), "median_max_gap_s": 60}, "inputs": {"tilt_grid_min": 10}}
     raw["detection"]["min_minutes"] = 12
     with pytest.raises(ValueError, match="min_minutes"):
         stage6_from_dict(raw)

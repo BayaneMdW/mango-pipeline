@@ -101,3 +101,12 @@ def test_entry_point_declared():
 
     pyproject = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())
     assert pyproject["project"]["scripts"]["mango-pipeline"] == "mango_pipeline.cli:app"
+
+
+def test_crossings_errors(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("MANGO_PIPELINE_OUTPUT", str(tmp_path))
+    assert run("crossings", "--sc", "THX", "--year", "2015") == 2
+    assert run("crossings", "--sc", "THA", "--year", "2015", "--month", "13") == 2
+    # no omni/means.json in an empty output root
+    assert run("crossings", "--sc", "THA", "--year", "2015") == 2
+    assert "means" in capsys.readouterr().err

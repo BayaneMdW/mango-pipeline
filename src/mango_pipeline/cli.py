@@ -319,6 +319,59 @@ def pair(*, sc: str, year: int, month: list[int] | None = None, force: bool = Fa
     return _report(sc, results)
 
 
+@app.command
+def crossings(*, sc: str, year: int, month: list[int] | None = None, force: bool = False) -> int:
+    """Find the magnetopause and bow shock crossings of one spacecraft for one year (or some months),
+    with their shifted OMNI, tilt and model inputs (stage 6a). Needs the spacecraft's trained stage 3
+    model and ``omni-means``; Cluster also needs its stage 3 months (CIS modes).
+
+    Parameters
+    ----------
+    sc
+        Spacecraft: THA, THB, THC, THD, THE, C1, C3, MMS1 or DS1.
+    year
+        Year to search.
+    month
+        Only these months (1–12); repeat the option for several.
+    force
+        Redo months whose output is already current.
+    """
+    _setup_logging()
+    from mango_pipeline.config import load_stage3, load_stage4, load_stage5, load_stage6
+    from mango_pipeline.science.boundaries import SHUE1998, shue1998
+    from mango_pipeline.stages.classify import load_current
+    from mango_pipeline.stages.crossings import run_crossings
+    from mango_pipeline.stages.omni_means import load_means
+
+    if sc not in SPACECRAFT:
+        return _error(f"unknown spacecraft {sc!r}; expected one of {', '.join(SPACECRAFT)}")
+    if month is not None and not all(1 <= m <= 12 for m in month):
+        return _error(f"--month must be in 1..12, got {month}")
+    params = load_params()
+    cfg3 = load_stage3()
+    try:
+        means = load_means(params)
+        frozen = load_current(params, cfg3.mission_of(sc).name)
+    except (FileNotFoundError, KeyError) as exc:
+        return _error(str(exc))
+    results = run_crossings(
+        sc,
+        year,
+        cfg3=cfg3,
+        cfg4=load_stage4(),
+        cfg5=load_stage5(),
+        cfg6=load_stage6(),
+        params=params,
+        means=means,
+        frozen=frozen,
+        model=shue1998,
+        model_name=SHUE1998,
+        months=month,
+        force=force,
+    )
+    return _report(sc, results)
+
+
 @app.command(name="pair-report")
 def pair_report(*, sc: list[str] | None = None, year: list[int] | None = None) -> int:
     """Stage 5 pairing report over the paired months on disk.

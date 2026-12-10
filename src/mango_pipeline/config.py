@@ -403,6 +403,7 @@ class Stage6Detection:
     min_minutes: int  # of the 2·window_min + 1 window minutes, classified in the two regions
     p_min: float
     median_max_gap: np.timedelta64
+    margin_min: int  # minutes read from each neighbour month
     mp_margin: float  # R_E
     bs_margin: float  # R_E
     cis_modes: tuple[int, ...]
@@ -417,9 +418,11 @@ class Stage6Detection:
 @dataclass(frozen=True)
 class Stage6Config:
     detection: Stage6Detection
+    tilt_grid: np.timedelta64
 
     def as_dict(self) -> dict[str, Any]:
-        return {"detection": self.detection.as_dict()}
+        grid = int(self.tilt_grid.astype("timedelta64[m]").astype(np.int64))
+        return {"detection": self.detection.as_dict(), "inputs": {"tilt_grid_min": grid}}
 
 
 def stage6_from_dict(raw: dict[str, Any]) -> Stage6Config:
@@ -436,16 +439,23 @@ def stage6_from_dict(raw: dict[str, Any]) -> Stage6Config:
     gap = int(d["median_max_gap_s"])
     if gap < 60:
         raise ValueError(f"detection.median_max_gap_s must be >= 60, got {gap}")
+    margin = int(d["margin_min"])
+    if margin < win + 1:
+        raise ValueError(f"detection.margin_min must be >= window_min + 1, got {margin}")
+    grid = int(raw["inputs"]["tilt_grid_min"])
+    if grid < 1:
+        raise ValueError(f"inputs.tilt_grid_min must be >= 1, got {grid}")
     det = Stage6Detection(
         window_min=win,
         min_minutes=n,
         p_min=p,
         median_max_gap=np.timedelta64(gap, "s"),
+        margin_min=margin,
         mp_margin=float(d["mp_margin"]),
         bs_margin=float(d["bs_margin"]),
         cis_modes=tuple(int(m) for m in d["cis_modes"]),
     )
-    return Stage6Config(det)
+    return Stage6Config(det, np.timedelta64(grid, "m"))
 
 
 def load_stage6() -> Stage6Config:
