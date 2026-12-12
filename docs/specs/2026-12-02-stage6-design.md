@@ -224,8 +224,11 @@ OMNI 2000 → 2026-06 built after CDAWeb came back. Report:
   the stage 8 clipping margin on the nightside flanks. **Open design point.**
 - Hyperparameter check as specified: 3000 trees equal v1 to 3 decimals, depth 12 slightly worse, so v1's
   settings are kept for both boundaries. The check still does not discriminate (§11); **open design point.**
-- `pairing_fallback` is uneven: THB 2007 MP keeps 18 of 59 crossings, THB 2009 BS 218 of 303. Not yet
-  explained.
+- THB losses are the **X ≥ −20 training cut**, as intended (§3.5): THB 2007 MP, 41 crossings at X −20 to
+  −34 (R 28–41); THB 2009 BS, 75 at X −22 to −37 (R 40–56). Its tail-phase crossings.
+- `pairing_fallback` share of crossings per spacecraft: THA 9.9%, MMS1 8.8%, THD 6.0%, THB 5.2%, THE 5.1%,
+  DS1 3.5%; worst months THA 2011-11 (32%) and 2015-08 (27%), where 12–26% of OMNI minutes are gap-filled.
+  Which input trips the fallback is not yet established (implementation tab checking).
 - Cluster still blocked (CSA downtime).
 
 ## Notes
