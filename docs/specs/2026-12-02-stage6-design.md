@@ -228,7 +228,21 @@ OMNI 2000 → 2026-06 built after CDAWeb came back. Report:
   −34 (R 28–41); THB 2009 BS, 75 at X −22 to −37 (R 40–56). Its tail-phase crossings.
 - `pairing_fallback` share of crossings per spacecraft: THA 9.9%, MMS1 8.8%, THD 6.0%, THB 5.2%, THE 5.1%,
   DS1 3.5%; worst months THA 2011-11 (32%) and 2015-08 (27%), where 12–26% of OMNI minutes are gap-filled.
-  Which input trips the fallback is not yet established (implementation tab checking).
+  **Cause: BSN_x** (implementation tab, 2026-12-12). Stage 5's `lag_once` reads BSN_x at the exact
+  minute t (step 1) or t − lag₁ (step 2): an absent OMNI minute makes it NaN. |Vx| is a 5-min mean of
+  the finite values (fails only if the whole window is absent); Pd, Bz matter only for dayside MSP targets
+  (never for crossings); gap-filled minutes are real rows. The share follows OMNI coverage (correlation
+  0.51 over 89 crossing months):
+
+  | absent OMNI minutes in the month | months | crossings | fallback share |
+  |---|---|---|---|
+  | ≤ 5% | 39 | 4,314 | 3.5% |
+  | 5–10% | 38 | 4,214 | 8.3% |
+  | 10–15% | 7 | 761 | 16% |
+  | 15–20% | 4 | 342 | 17.5% |
+
+  The rule behaves as specified. **Possible design point (stage 5 §3):** read BSN_x over the same 5-min
+  window as Vx, so one absent minute does not drop a crossing (or flag a data point).
 - Cluster still blocked (CSA downtime).
 
 ## Notes
