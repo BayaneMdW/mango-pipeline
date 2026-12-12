@@ -198,6 +198,36 @@ limits.
 - **Needed for the real training:** stage 1+2 for every month (only the labelled months exist), OMNI for
   all years (CDAWeb), Cluster (CSA).
 
+## 12. Rerun with full OMNI (2026-12-12)
+
+OMNI 2000 → 2026-06 built after CDAWeb came back. Report:
+`kaa:~/MANGO_pipeline/output/reports/boundaries/20261212T223417/report.md`. §7 recipe unchanged.
+
+- Dataset means over the whole span: Pd 2.098 nPa, Bz −0.032 nT (2015 + 2017 only: 2.426, −0.120).
+- Crossings, same 105 spacecraft-months (stage 1+2 exists only for the labelled months): MP 6,357
+  (v1 6,230), BS 3,308 (v1 3,433). MMS1 BS 2017–2019 still 580 vs 718.
+
+| | MP | BS |
+|---|---|---|
+| crossings used | 5,746 | 3,085 |
+| groups | 3,595 | 1,680 |
+| left out: `pairing_fallback` | 534 | 148 |
+| left out: training cuts | 77 | 75 |
+| grouped test RMSE (50 splits) | 0.790 ± 0.080 R_E | 1.006 ± 0.160 R_E |
+| RMSE(θ) a | 0.530 ± 0.013 | 0.493 ± 0.020 |
+| RMSE(θ) b | 0.411 ± 0.039 | 1.087 ± 0.086 |
+| reduced χ² | 5.6 | 2.7 |
+
+- Close to v1 (MP 0.77, BS 0.94 R_E) and to the estimate of §9 on v1's crossings (MP a 0.52, b 0.43;
+  BS a 0.64, b 0.70). The first run (§11) was lower on a narrower set (THA 2015, MMS1 2017).
+- **MP fit underestimates θ > 100°:** binned RMSE 1.6–2.0 R_E against a fit of 1.05–1.17. Matters for
+  the stage 8 clipping margin on the nightside flanks. **Open design point.**
+- Hyperparameter check as specified: 3000 trees equal v1 to 3 decimals, depth 12 slightly worse, so v1's
+  settings are kept for both boundaries. The check still does not discriminate (§11); **open design point.**
+- `pairing_fallback` is uneven: THB 2007 MP keeps 18 of 59 crossings, THB 2009 BS 218 of 303. Not yet
+  explained.
+- Cluster still blocked (CSA downtime).
+
 ## Notes
 
 - spacepy 0.7's IGRF coefficients end on 2025-01-01; later times use the 2025 dipole (warning). This affects
