@@ -225,9 +225,17 @@ Taken while executing the plan (Tasks 1–10 done; 11 in progress, 2026-12-02). 
   3–4.5 s moment cadences; the joined row takes the density time stamp. `DATA_VERSION` 4.
 
 **Still open (asked, not answered):** (a) a failing month deletes the month's previous Parquet
-(implemented; recommended to keep); (b) leave `release_end`, spacecraft start/end and `fetch_days`
+(implemented; recommended to keep; **recommendation withdrawn after the incident below**); (b) leave `release_end`, spacecraft start/end and `fetch_days`
 out of the rebuild key (recommended; as is, the next release rebuilds every month). (c) The Hampel
 rejection rate: answered by D6.
+
+**Incident (2026-12-13): every non-Cluster stage 1+2 month on kaa deleted.** CDAWeb stopped answering
+kaa (~13:00; most likely LPP's address blocked after 36 direct processes drew HTTP 429). `_run_month`
+fetches before its freshness check (change detection on fetched values), so on an already-built month a
+fetch failure took the error branch, `write_atomic(None, error provenance)`, which deletes the good
+Parquet (rule (a)). Three retry passes emptied THA, THB, THC, THD, THE, MMS1 and DS1; C1 (not rerun)
+kept its 18 months. Later stages (classes, selection, pairing, crossings, models) are intact; the data is
+public and rebuildable. Rule (a) to be decided again (open).
 
 **Data caveats:** CDAWeb was down (NASA side) on 2026-12-01; the fixtures were recorded on
 2026-12-02. The real data confirmed every THA and OMNI unit and column string, except MMS1 FGM:
