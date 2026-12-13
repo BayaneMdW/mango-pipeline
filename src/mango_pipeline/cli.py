@@ -372,6 +372,55 @@ def crossings(*, sc: str, year: int, month: list[int] | None = None, force: bool
     return _report(sc, results)
 
 
+V1_IMPORT = ("C1", "C3")
+
+
+@app.command(name="import-v1-crossings")
+def import_v1_crossings(*, sc: list[str] | None = None, force: bool = False) -> int:
+    """Take Cluster's crossings from v1's lists while CSA is down (stage 6a, Bayane 2026-12-13): v1's
+    time and position, our lag, shifted OMNI, tilt and inputs. Needs ``omni-means`` and the v1 lists
+    with Y and Z (``[v1]`` in stage6.toml).
+
+    Parameters
+    ----------
+    sc
+        Spacecraft: C1, C3 (repeat the option). Default both.
+    force
+        Redo months whose output is already current.
+    """
+    _setup_logging()
+    from mango_pipeline.config import load_stage5, load_stage6
+    from mango_pipeline.science.boundaries import SHUE1998, shue1998
+    from mango_pipeline.stages.omni_means import load_means
+    from mango_pipeline.stages.v1_crossings import run_import_v1
+
+    todo = sc or list(V1_IMPORT)
+    if bad := [s for s in todo if s not in V1_IMPORT]:
+        return _error(f"unknown spacecraft {bad}; expected C1 or C3")
+    params = load_params()
+    try:
+        means = load_means(params)
+    except FileNotFoundError as exc:
+        return _error(str(exc))
+    code = 0
+    for s in todo:
+        try:
+            results = run_import_v1(
+                s,
+                cfg5=load_stage5(),
+                cfg6=load_stage6(),
+                params=params,
+                means=means,
+                model=shue1998,
+                model_name=SHUE1998,
+                force=force,
+            )
+        except (FileNotFoundError, ValueError) as exc:
+            return _error(str(exc))
+        code = max(code, _report(s, results))
+    return code
+
+
 @app.command(name="train-boundaries")
 def train_boundaries(*, boundary: list[str] | None = None, jobs: int = 1) -> int:
     """Train the magnetopause and bow shock models on every crossing month on disk (stage 6b):

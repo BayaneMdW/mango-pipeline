@@ -78,9 +78,12 @@ def boundary_section(cfg: Stage6Config, vdir: Path, boundary: str) -> list[str]:
     v1 = v1_counts(cfg, boundary, list(meta["crossing_months"]))
     if v1 is not None:
         per = per.join(v1, on=["sc", "year"], how="left")
+    from_v1 = (
+        set(df.filter(pl.col("source") == "v1")["sc"].unique()) if "source" in df.columns else set()
+    )
     rows = [
         [
-            r["sc"],
+            r["sc"] + (" (v1 list)" if r["sc"] in from_v1 else ""),
             str(r["year"]),
             f"{r['n']:,}",
             f"{r['used']:,}",
@@ -97,6 +100,12 @@ def boundary_section(cfg: Stage6Config, vdir: Path, boundary: str) -> list[str]:
             "",
             f"v1 counted over the same {len(meta['crossing_months']):,} searched spacecraft-months. "
             f"Totals: {int(per['n'].sum()):,} here, {int(per['v1'].fill_null(0).sum()):,} in v1.",
+        ]
+    if from_v1:
+        lines += [
+            "",
+            f"{', '.join(sorted(from_v1))}: crossings taken from v1's list (CSA down), with our lag, "
+            "OMNI and inputs; their v1 column matches by construction.",
         ]
     lines += ["", "### 2. Left out of training", ""]
     ex = meta["counts"]["excluded"]

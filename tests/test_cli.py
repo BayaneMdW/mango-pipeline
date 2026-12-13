@@ -112,6 +112,13 @@ def test_crossings_errors(monkeypatch, tmp_path, capsys):
     assert "means" in capsys.readouterr().err
 
 
+def test_import_v1_crossings_errors(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("MANGO_PIPELINE_OUTPUT", str(tmp_path))
+    assert run("import-v1-crossings", "--sc", "THA") == 2
+    assert run("import-v1-crossings") == 2  # no omni/means.json
+    assert "means" in capsys.readouterr().err
+
+
 def test_train_boundaries_errors(monkeypatch, tmp_path, capsys):
     monkeypatch.setenv("MANGO_PIPELINE_OUTPUT", str(tmp_path))
     assert run("train-boundaries", "--boundary", "xx") == 2

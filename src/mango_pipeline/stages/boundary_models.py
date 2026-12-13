@@ -70,7 +70,8 @@ def read_crossings(root: Path, boundary: str) -> tuple[pl.DataFrame, dict[str, s
             parts.append(df.with_columns(pl.lit(sc).alias("sc")))
     if not parts:
         raise FileNotFoundError("no crossing month found; run `mango-pipeline crossings` first")
-    return pl.concat(parts, how="vertical_relaxed").sort("time", "sc"), sums
+    # diagonal: months imported from v1's lists carry an extra ``source`` column
+    return pl.concat(parts, how="diagonal_relaxed").sort("time", "sc"), sums
 
 
 VARIANTS = ("v1", "trees", "depth", "both")

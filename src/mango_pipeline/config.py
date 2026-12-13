@@ -443,7 +443,8 @@ class Stage6Training:
 
 @dataclass(frozen=True)
 class V1Crossings:
-    """v1's crossing lists reduced to (time, SC, X, R), for the stage 6 report."""
+    """v1's crossing lists (time, SC, X, Y, Z, R, theta, phi): the stage 6 report, and Cluster's
+    crossings while CSA is down (``import-v1-crossings``)."""
 
     crossings_dir: Path
     sc_names: dict[str, str]
