@@ -256,7 +256,7 @@ OMNI 2000 → 2026-06 built after CDAWeb came back. Report:
      report marks them "(v1 list)". A later `crossings --sc C1` run with a Cluster classifier replaces them.
    - Counts: C1 MP 5,333, BS 5,598; C3 MP 3,601, BS 2,880; `pairing_fallback` 4–6%.
    - **Departures this implies** (Cluster only, until replaced): detection by v1's classifier and window
-     test as v1 ran it (11 of 11 minutes, §3.3 note), v1's CIS mode rule (≥ 5, not 5, 6, 8–14), no pre-cut.
+     test as v1 ran it (11 of 11 minutes, §3.3 note), v1's CIS mode rule (≥ 5, not 5, 6, 8–14), v1's pre-cuts in place of ours.
 2. **Training uses every month**, 2020–2026-06 included, and every missing month before 2020 is built
    (v1 scope minus Cluster, THC included). Stage 1+2 running on kaa through the LPP proxy (~30 processes,
    two retry passes; direct CDAWeb answered 429), then crossings, training and the report.
