@@ -245,6 +245,23 @@ OMNI 2000 → 2026-06 built after CDAWeb came back. Report:
   window as Vx, so one absent minute does not drop a crossing (or flag a data point).
 - Cluster still blocked (CSA downtime).
 
+## 13. Decisions of 2026-12-13 (Bayane)
+
+1. **Cluster crossings from v1's lists** while CSA is down ("for cluster just use the old data").
+   - Source: v1 `MP_crossings_V2.pkl`, `BS_crossings_V2.pkl` (time, X, Y, Z); command
+     `mango-pipeline import-v1-crossings` (`ca030a2`).
+   - Everything after detection is ours: R, θ, φ; pre-cut distances (reported, nothing cut); the stage 5
+     lag to the crossing X; the OMNI minute; tilt; the 18 inputs. Time = minute centre, as §Q2.
+   - Written as normal crossing months with `source = "v1"`; `outbound`, `p_mean`, `n_minutes` null; the
+     report marks them "(v1 list)". A later `crossings --sc C1` run with a Cluster classifier replaces them.
+   - Counts: C1 MP 5,333, BS 5,598; C3 MP 3,601, BS 2,880; `pairing_fallback` 4–6%.
+   - **Departures this implies** (Cluster only, until replaced): detection by v1's classifier and window
+     test as v1 ran it (11 of 11 minutes, §3.3 note), v1's CIS mode rule (≥ 5, not 5, 6, 8–14), no pre-cut.
+2. **Training uses every month**, 2020–2026-06 included, and every missing month before 2020 is built
+   (v1 scope minus Cluster, THC included). Stage 1+2 running on kaa through the LPP proxy (~30 processes,
+   two retry passes; direct CDAWeb answered 429), then crossings, training and the report.
+   - v1's crossing lists run to 2021-05, so the truly new span is 2021-06 → 2026-06.
+
 ## Notes
 
 - spacepy 0.7's IGRF coefficients end on 2025-01-01; later times use the 2025 dipole (warning). This affects
