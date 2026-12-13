@@ -254,7 +254,9 @@ OMNI 2000 → 2026-06 built after CDAWeb came back. Report:
      lag to the crossing X; the OMNI minute; tilt; the 18 inputs. Time = minute centre, as §Q2.
    - Written as normal crossing months with `source = "v1"`; `outbound`, `p_mean`, `n_minutes` null; the
      report marks them "(v1 list)". A later `crossings --sc C1` run with a Cluster classifier replaces them.
-   - Counts: C1 MP 5,333, BS 5,598; C3 MP 3,601, BS 2,880; `pairing_fallback` 4–6%.
+   - Counts: C1 MP 5,333, BS 5,598; C3 MP 3,601, BS 2,880; `pairing_fallback` 4–6%. Every C1 and C3 row
+     of the full V2 lists (36,540 MP, 19,444 BS rows; not v1's post-cut training set). No Cluster crossing
+     at X < −20; 9 Cluster MP crossings at R < 6.5 stay in (the R cut is BS only, §3.5).
    - **Departures this implies** (Cluster only, until replaced): detection by v1's classifier and window
      test as v1 ran it (11 of 11 minutes, §3.3 note), v1's CIS mode rule (≥ 5, not 5, 6, 8–14), v1's pre-cuts in place of ours.
 2. **Training uses every month**, 2020–2026-06 included, and every missing month before 2020 is built
