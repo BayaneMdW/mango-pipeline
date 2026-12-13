@@ -236,6 +236,13 @@ fetch failure took the error branch, `write_atomic(None, error provenance)`, whi
 Parquet (rule (a)). Three retry passes emptied THA, THB, THC, THD, THE, MMS1 and DS1; C1 (not rerun)
 kept its 18 months. Later stages (classes, selection, pairing, crossings, models) are intact; the data is
 public and rebuildable. Rule (a) to be decided again (open).
+Audit of the error paths (implementation tab, same day): only stage 1+2 (`spacecraft.py:524`) and OMNI
+(`omni.py:302`) delete output on a failed build, and both fetch before the freshness check, so OMNI is
+exposed the same way (not rerun since). Classify, select, pair, crossings and import-v1-crossings write
+nothing on error. With stage 1+2 missing, their outputs are kept but orphaned (provenance names inputs
+that no longer exist). Hazard: stage 3 `train --mission` must not run until the label months are rebuilt.
+Proposed fix: on error, an existing successful month (Parquet + JSON) is left in place and the failure
+goes to `YYYY-MM.error.json`, cleared on the next success; a month never built gets the error JSON only.
 
 **Data caveats:** CDAWeb was down (NASA side) on 2026-12-01; the fixtures were recorded on
 2026-12-02. The real data confirmed every THA and OMNI unit and column string, except MMS1 FGM:
