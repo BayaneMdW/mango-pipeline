@@ -649,6 +649,29 @@ def test_error_month_does_not_abort(synthetic, params):
     assert "archive unreachable" in json.loads(js.read_text())["error"]
 
 
+def test_failure_keeps_a_built_month(synthetic, params):
+    """The 2026-12-13 incident: an archive outage while refreshing built months deleted them."""
+    from mango_pipeline.provenance import error_path
+
+    good = synthetic.fetcher()
+    assert run_spacecraft("THA", 2015, fetch=good, params=params)[0].status == "built"
+    pq, js = _paths(params)
+    data, prov = pq.read_bytes(), js.read_text()
+    down = FailingFetcher(good, D("2014-01-01"), D("2030-01-01"))
+    for _ in range(2):  # repeated failures (retry passes) keep it too
+        (res,) = run_spacecraft("THA", 2015, fetch=down, params=params)
+        assert res.status == "error" and "(previous build kept)" in (res.error or "")
+        assert pq.read_bytes() == data and js.read_text() == prov
+        assert "archive unreachable" in json.loads(error_path(js).read_text())["error"]
+    # back up: current again, the failure record goes
+    assert run_spacecraft("THA", 2015, fetch=good, params=params)[0].status == "skipped"
+    assert not error_path(js).exists()
+    down = FailingFetcher(good, D("2014-01-01"), D("2030-01-01"))
+    run_spacecraft("THA", 2015, fetch=down, params=params)
+    assert run_spacecraft("THA", 2015, fetch=good, params=params, force=True)[0].status == "built"
+    assert not error_path(js).exists()
+
+
 def test_parallel_months_match_serial(tmp_path, synthetic, params):
     f = _three_months(synthetic)
     serial = run_spacecraft("THA", 2015, fetch=f, params=params)

@@ -231,6 +231,24 @@ def test_run_error_month_does_not_abort(clipped, params):
     assert "archive unreachable" in json.loads(js.read_text())["error"]
 
 
+def test_failure_keeps_a_built_month(clipped, params):
+    """The 2026-12-13 incident: a failed refresh must not delete a built OMNI month."""
+    from mango_pipeline.provenance import error_path
+
+    fetch = synth(clipped)
+    assert [r.status for r in run_omni(2015, fetch=fetch, params=params)] == ["built", "built"]
+    pq, js = month_paths(params.output_root, "2015-03")
+    data = pq.read_bytes()
+    down = FailingFetcher(fetch, D("2015-03-29"), D("2015-03-31"))
+    res = run_omni(2015, fetch=down, params=params)
+    assert [r.status for r in res] == ["error", "skipped"]
+    assert "(previous build kept)" in (res[0].error or "")
+    assert pq.read_bytes() == data and json.loads(js.read_text())["error"] is None
+    assert error_path(js).exists()
+    assert [r.status for r in run_omni(2015, fetch=fetch, params=params)][0] == "skipped"
+    assert not error_path(js).exists()
+
+
 # ---- recorded ----
 
 

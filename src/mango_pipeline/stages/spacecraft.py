@@ -38,7 +38,13 @@ from mango_pipeline.fetch import (
     product_last_update,
     speasy_fetch,
 )
-from mango_pipeline.provenance import is_current, make_provenance, write_atomic
+from mango_pipeline.provenance import (
+    clear_failure,
+    is_current,
+    make_provenance,
+    record_failure,
+    write_atomic,
+)
 from mango_pipeline.science.binning import BinAccumulator, bin_centres, bin_grid
 from mango_pipeline.science.frames import gse_to_gsm
 from mango_pipeline.science.median import median3
@@ -500,17 +506,19 @@ def _run_month(
         units, pos = _process_month(sc, params, fetch, t0, t1)
         prov = _provenance(sc, params, t0, t1, units, pos, n_rows=None)
         if not force and is_current(js, parquet, prov):
+            clear_failure(js)
             n_rows = int(json.loads(js.read_text("utf-8"))["n_rows"])
             return MonthResult(month, "skipped", n_rows)
         df, reasons = _assemble(sc, params, t0, t1, units, pos)  # the slow part (rotation)
         prov["n_rows"] = df.height
         prov["empty_reason"] = reasons or None
         write_atomic(df if df.height else None, prov, parquet, js)
+        clear_failure(js)
         return MonthResult(month, "built" if df.height else "empty", df.height)
     except Exception as exc:
         log.exception("%s %s failed", sc.name, month)
         error = _error_text(exc)
-        try:  # record the failure; no Parquet is left without matching provenance
+        try:  # record the failure; a month built before is kept (record_failure)
             prov = make_provenance(
                 config=sc,
                 params=params,
@@ -521,7 +529,8 @@ def _run_month(
                 n_rows=0,
                 error=error,
             )
-            write_atomic(None, prov, parquet, js)
+            if record_failure(prov, parquet, js):
+                error += " (previous build kept)"
         except Exception as exc2:
             error += f" (provenance not written: {_error_text(exc2)})"
         return MonthResult(month, "error", 0, error)

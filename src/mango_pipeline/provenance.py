@@ -162,6 +162,47 @@ def write_atomic(
     os.replace(jtmp, json_path)
 
 
+def error_path(json_path: Path) -> Path:
+    """Where a failed build of a month that was built before is recorded: ``YYYY-MM.error.json``."""
+    return json_path.with_name(json_path.stem + ".error.json")
+
+
+def has_good_month(json_path: Path, parquet_path: Path) -> bool:
+    """True if a successful build is stored: a readable JSON without ``error``, and the Parquet when
+    ``n_rows > 0`` (presence only; the row count is checked by ``is_current``)."""
+    try:
+        stored = json.loads(json_path.read_text("utf-8"))
+        if not isinstance(stored, dict) or stored.get("error") is not None:  # pyright: ignore[reportUnknownMemberType]
+            return False
+        n_rows = int(stored["n_rows"])  # pyright: ignore[reportUnknownArgumentType]
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    return n_rows == 0 or parquet_path.exists()
+
+
+def record_failure(prov: dict[str, Any], parquet_path: Path, json_path: Path) -> bool:
+    """Record a failed build of a month (stage 1+2 rule (a), reopened after the 2026-12-13
+    incident): a successfully built month is never removed, the failure goes to ``error_path``;
+    a month never built gets the error JSON and no Parquet. True if a good month was kept."""
+    if has_good_month(json_path, parquet_path):
+        path = error_path(json_path)
+        tmp = _tmp(path)
+        with tmp.open("w", encoding="utf-8") as f:
+            json.dump(prov, f, indent=1)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+        return True
+    write_atomic(None, prov, parquet_path, json_path)
+    error_path(json_path).unlink(missing_ok=True)
+    return False
+
+
+def clear_failure(json_path: Path) -> None:
+    """Remove the record of an earlier failure once the month builds (or is current) again."""
+    error_path(json_path).unlink(missing_ok=True)
+
+
 def sha256_file(path: Path) -> str:
     """SHA-256 of a file, read in 1 MiB blocks."""
     h = hashlib.sha256()
