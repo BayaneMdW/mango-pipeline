@@ -93,7 +93,8 @@ Per product, before any averaging:
   unfiltered, unjoined) and **our checksum of the fetched values** (detects upstream changes on
   re-runs, once speasy's cache revalidates). CDA FILE CDF versions are deferred. A chunk is rebuilt
   unless its output exists with matching provenance. Writes are atomic; a failing month is recorded
-  and the run continues.
+  and the run continues. **A failure never deletes a good month** (rule (a), decided 2026-12-13): see
+  the incident note below.
 
 ## 7. Foundations (validated by Nicolas, 2026-10-22)
 
@@ -224,8 +225,7 @@ Taken while executing the plan (Tasks 1–10 done; 11 in progress, 2026-12-02). 
   to the nearest density time within `join_tolerance_s` = 1 ms (`pipeline.toml`), far below the
   3–4.5 s moment cadences; the joined row takes the density time stamp. `DATA_VERSION` 4.
 
-**Still open (asked, not answered):** (a) a failing month deletes the month's previous Parquet
-(implemented; recommended to keep; **recommendation withdrawn after the incident below**); (b) leave `release_end`, spacecraft start/end and `fetch_days`
+**Still open (asked, not answered):** (a) *decided 2026-12-13, see below*; (b) leave `release_end`, spacecraft start/end and `fetch_days`
 out of the rebuild key (recommended; as is, the next release rebuilds every month). (c) The Hampel
 rejection rate: answered by D6.
 
@@ -241,8 +241,14 @@ Audit of the error paths (implementation tab, same day): only stage 1+2 (`spacec
 exposed the same way (not rerun since). Classify, select, pair, crossings and import-v1-crossings write
 nothing on error. With stage 1+2 missing, their outputs are kept but orphaned (provenance names inputs
 that no longer exist). Hazard: stage 3 `train --mission` must not run until the label months are rebuilt.
-Proposed fix: on error, an existing successful month (Parquet + JSON) is left in place and the failure
-goes to `YYYY-MM.error.json`, cleared on the next success; a month never built gets the error JSON only.
+**Rule (a), decided by Bayane (2026-12-13), implemented in `82a5a3a`** (spacecraft and OMNI alike,
+`provenance.record_failure`):
+- A failed build of a month that has a successful build (JSON without error, Parquet present when
+  n_rows > 0) leaves its Parquet and JSON untouched; the failure provenance goes to
+  `YYYY-MM.error.json`; the run reports "error … (previous build kept)".
+- A month never built gets the error JSON and no Parquet, as before.
+- `YYYY-MM.error.json` is removed when the month next builds or is found current (skipped).
+- Rebuild after the incident: through the LPP proxy, at most 12 processes, when Bayane says so.
 
 **Data caveats:** CDAWeb was down (NASA side) on 2026-12-01; the fixtures were recorded on
 2026-12-02. The real data confirmed every THA and OMNI unit and column string, except MMS1 FGM:
