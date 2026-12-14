@@ -1,7 +1,8 @@
-"""Stage 6a for Cluster from v1's crossing list (Bayane's decision, 2026-12-13).
+"""Stage 6a for Cluster and Double Star from v1's crossing list (Bayane's decisions, 2026-12-13 and -14).
 
-The Cluster archive (CSA) is down, so C1 and C3 have no stage 3 classifier and no crossing search. Their
-crossings are taken from v1's lists (``<v1.crossings_dir>/{MP,BS}.parquet``: time, SC, X, Y, Z, R, theta,
+The Cluster archive (CSA) is down, so C1 and C3 have no stage 3 classifier and no crossing search, and DS1
+(also served by CSA) is not downloaded again: its months that already hold our own crossings are kept, the
+others are taken from v1. The crossings are taken from v1's lists (``<v1.crossings_dir>/{MP,BS}.parquet``: time, SC, X, Y, Z, R, theta,
 phi; the time is v1's crossing minute), and everything after detection is ours: the position from X, Y, Z
 (``spherical``), the pre-cut distances (for the report, nothing is cut: v1 applied its own), the stage 5
 two-step lag to the crossing X, the OMNI minute, the tilt and the 18 inputs (``crossings.with_omni``), at
@@ -111,6 +112,16 @@ def v1_frame(
     return out.with_columns(pl.lit(SOURCE).alias("source"))
 
 
+def is_own_month(js: Path) -> bool:
+    """True if the month holds our own crossings (a crossing JSON without ``source`` and without
+    ``error``): a v1 import never replaces them, even with ``force``."""
+    try:
+        old = json.loads(js.read_text("utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(old, dict) and old.get("source") is None and old.get("error") is None  # pyright: ignore[reportUnknownMemberType]
+
+
 def _is_current(js: Path, parquet: Path, prov: dict[str, Any]) -> bool:
     if not js.exists():
         return False
@@ -136,6 +147,8 @@ def import_month(
     """Write the v1 crossings ``rows`` of ``month`` (all of them in that month) as a crossing month."""
     root = params.output_root
     parquet, js = crossing_paths(root, sc, month)
+    if is_own_month(js):
+        return MonthResult(month, "skipped", int(json.loads(js.read_text("utf-8"))["n_rows"]))
     try:
         months = neighbour_months(month)
 
@@ -192,7 +205,7 @@ def run_import_v1(
     model_name: str,
     force: bool = False,
 ) -> list[MonthResult]:
-    """Every month with a v1 crossing of ``sc``, in month order."""
+    """Every month with a v1 crossing of ``sc``, in month order (months with our own crossings kept)."""
     list_sha = {b: sha256_file(f) for b, f in v1_files(cfg6).items()}
     rows = v1_rows(cfg6, sc).with_columns(pl.col("time").dt.strftime("%Y-%m").alias("_month"))
     results: list[MonthResult] = []

@@ -110,3 +110,22 @@ def test_needs_positions(tmp_path):
         run(cfg6, params)
     with pytest.raises(FileNotFoundError, match=r"\[v1\]"):
         run(dataclasses.replace(cfg6, v1=None), params)
+
+
+def test_own_month_kept(tmp_path):
+    """A month that holds our own crossings (DS1's built months) is never replaced, even with force."""
+    params = dataclasses.replace(load_params(), output_root=tmp_path / "out")
+    cfg6 = v1_lists(tmp_path / "v1")
+    write_full_omni(params, "2005-03-01T00:00", 6 * 60)
+    parquet, js = crossing_paths(params.output_root, "C1", "2005-03")
+    parquet.parent.mkdir(parents=True)
+    own = pl.DataFrame({"time": [1, 2, 3, 4]})
+    own.write_parquet(parquet)
+    js.write_text(json.dumps({"stage6_version": 1, "n_rows": 4, "error": None}))
+    for force in (False, True):
+        res = run(cfg6, params, force=force)
+        assert [(r.month, r.status, r.n_rows) for r in res] == [
+            ("2005-03", "skipped", 4),
+            ("2005-04", "built", 1),
+        ]
+        assert pl.read_parquet(parquet).equals(own) and "source" not in json.loads(js.read_text())
