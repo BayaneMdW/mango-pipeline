@@ -259,6 +259,11 @@ OMNI 2000 → 2026-06 built after CDAWeb came back. Report:
      at X < −20; 9 Cluster MP crossings at R < 6.5 stay in (the R cut is BS only, §3.5).
    - **Departures this implies** (Cluster only, until replaced): detection by v1's classifier and window
      test as v1 ran it (11 of 11 minutes, §3.3 note), v1's CIS mode rule (≥ 5, not 5, 6, 8–14), v1's pre-cuts in place of ours.
+   - **DS1 (Bayane, 2026-12-14: "do not download DS1, use the data I have"):** our 20 crossing months
+     are kept (1,268 MP, 668 BS); the 10 other months come from v1's lists (607 MP, 155 BS:
+     2004-05, -06, -11, -12; 2006-01, -02, -03, -04, -06, -08). Total 1,875 MP, 823 BS (v1 1,847, 831).
+     `import-v1-crossings` never replaces a month holding our own crossings, even with `--force`
+     (`3fe8372`).
 2. **Training uses every month**, 2020–2026-06 included, and every missing month before 2020 is built
    (v1 scope minus Cluster, THC included). Stage 1+2 running on kaa through the LPP proxy (~30 processes,
    two retry passes; direct CDAWeb answered 429), then crossings, training and the report.

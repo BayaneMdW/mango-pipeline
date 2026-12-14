@@ -249,6 +249,9 @@ that no longer exist). Hazard: stage 3 `train --mission` must not run until the 
 - A month never built gets the error JSON and no Parquet, as before.
 - `YYYY-MM.error.json` is removed when the month next builds or is found current (skipped).
 - Rebuild after the incident: through the LPP proxy, at most 12 processes, when Bayane says so.
+- **DS1 is not rebuilt** (Bayane, 2026-12-14: "do not download DS1, use the data I have"). Its stage 1+2
+  months lost in the incident stay missing; DS1 crossings come from our earlier run and v1's lists
+  (stage 6 spec §13). Consequence, open: the later DS1 stages (4–8) have no 5 s input.
 
 **Data caveats:** CDAWeb was down (NASA side) on 2026-12-01; the fixtures were recorded on
 2026-12-02. The real data confirmed every THA and OMNI unit and column string, except MMS1 FGM:
