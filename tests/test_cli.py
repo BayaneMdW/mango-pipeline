@@ -82,11 +82,24 @@ def test_unknown_spacecraft(calls, capsys):
 
 @pytest.mark.parametrize("value", ["http://proxy:3128", ""])
 def test_http_proxy_refused_for_csa(calls, monkeypatch, capsys, value):
+    """speasy disables CSA when HTTP_PROXY is set: fetch-raw refuses Cluster before any request.
+    Building reads the archive (spec §11.6), so the spacecraft command no longer checks."""
     monkeypatch.setenv("HTTP_PROXY", value)
-    assert run("spacecraft", "--sc", "C1", "--year", "2005") == 2
+    monkeypatch.delenv("SPEASY_PROXY_ENABLED", raising=False)
+    assert run("fetch-raw", "--sc", "C1") == 2
     assert "HTTP_PROXY" in capsys.readouterr().err
-    assert calls == []
-    assert run("spacecraft", "--sc", "THA", "--year", "2015") == 0  # CDAWeb only: allowed
+    assert run("spacecraft", "--sc", "C1", "--year", "2005") == 0
+    assert calls == [("spacecraft", "C1", 2005, False)]
+
+
+def test_fetch_raw_usage(monkeypatch, capsys):
+    monkeypatch.delenv("SPEASY_PROXY_ENABLED", raising=False)
+    assert run("fetch-raw", "--sc", "XX") == 2
+    assert run("fetch-raw", "--sc", "THA", "--processes", "13") == 2
+    assert "1..12" in capsys.readouterr().err
+    monkeypatch.setenv("SPEASY_PROXY_ENABLED", "false")
+    assert run("fetch-raw", "--sc", "THA") == 2
+    assert "--direct" in capsys.readouterr().err
 
 
 def test_no_month_in_range(calls, monkeypatch, capsys):

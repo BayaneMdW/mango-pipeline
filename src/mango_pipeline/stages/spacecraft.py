@@ -22,6 +22,7 @@ from typing import Any
 import numpy as np
 import polars as pl
 
+from mango_pipeline.archive import ArchiveFetcher, sc_dir
 from mango_pipeline.config import (
     GROUP_NAMES,
     GroupConfig,
@@ -34,9 +35,10 @@ from mango_pipeline.fetch import (
     Fetcher,
     GroupStats,
     ProductInfo,
+    checksum_header,
+    feed_rows,
     load_group,
     product_last_update,
-    speasy_fetch,
 )
 from mango_pipeline.provenance import (
     clear_failure,
@@ -103,28 +105,6 @@ def _ns(t: np.datetime64) -> np.datetime64:
 
 def _seconds(x: float) -> np.timedelta64:
     return np.timedelta64(round(x * 1e9), "ns")
-
-
-def _iso_ns(t: np.datetime64) -> str:
-    return np.datetime_as_string(_ns(t), unit="ns")
-
-
-def checksum_header(product: str, t0: np.datetime64, t1: np.datetime64, ncomp: int) -> bytes:
-    """Bytes fed once to a product's month hasher before any data.
-
-    JSON array ``[product id, t0, t1, "<f8", ncomp]`` with times as ISO strings at ns precision,
-    e.g. ``["cda/X/y", "2015-03-01T00:00:00.000000000", "2015-04-01T00:00:00.000000000", "<f8", 3]``.
-    """
-    return json.dumps([product, _iso_ns(t0), _iso_ns(t1), "<f8", ncomp]).encode("utf-8")
-
-
-def _feed_rows(hasher: "hashlib._Hash", time: np.ndarray, values: np.ndarray) -> None:
-    """Rows (``<i8`` ns time, ``<f8`` values) in time order, as fetch.load_group feeds them."""
-    order = np.argsort(time, kind="stable")
-    rows = np.empty(len(order), dtype=np.dtype([("t", "<i8"), ("v", "<f8", (values.shape[1],))]))
-    rows["t"] = time[order].astype(_NS).astype("int64")
-    rows["v"] = values[order]
-    hasher.update(rows.tobytes())
 
 
 def _sub_chunks(
@@ -263,11 +243,17 @@ def process_unit(
 # ---- positions ----
 
 
+# Position units accepted and their size in km (None: the pipeline's re_km). SSCWeb delivers km; the
+# local DS1 AMDA positions are in R_E and are used as they are (spec §12 c).
+POSITION_UNITS: tuple[str, ...] = ("km", "R_E")
+
+
 @dataclass
 class _Positions:
     time: np.ndarray  # datetime64[ns], finite rows only
-    xyz_km: np.ndarray  # (N, 3)
+    xyz: np.ndarray  # (N, 3), in ``unit``
     info: ProductInfo
+    unit: str = "km"  # one of POSITION_UNITS
 
 
 def _fetch_positions(
@@ -277,7 +263,7 @@ def _fetch_positions(
     t0: np.datetime64,
     t1: np.datetime64,
 ) -> _Positions:
-    """SSC positions (GSM, km) over ``[t0 - margin, t1 + margin)``, with their checksum."""
+    """Positions (GSM, km or R_E) over ``[t0 - margin, t1 + margin)``, with their checksum."""
     margin = _seconds(params.position_margin_s)
     a, b = t0 - margin, t1 + margin
     hasher = hashlib.sha256(checksum_header(sc.position, a, b, 3))
@@ -286,13 +272,14 @@ def _fetch_positions(
         return _Positions(
             np.empty(0, dtype=_NS), np.empty((0, 3)), ProductInfo(checksum=hasher.hexdigest())
         )
-    if (v.unit or None) != "km":
-        raise ValueError(f"{sc.position}: unit {v.unit!r} returned, 'km' expected")
+    unit = v.unit or None
+    if unit not in POSITION_UNITS:
+        raise ValueError(f"{sc.position}: unit {unit!r} returned, one of {POSITION_UNITS} expected")
     values = np.asarray(v.values, dtype=float)
     if values.ndim != 2 or values.shape[1] != 3:
         raise ValueError(f"{sc.position}: expected (N, 3) positions, got shape {values.shape}")
     time = np.asarray(v.time).astype(_NS)
-    _feed_rows(hasher, time, values)
+    feed_rows(hasher, time, values)
     sorted_t = np.sort(time)
     info = ProductInfo(
         checksum=hasher.hexdigest(),
@@ -304,7 +291,7 @@ def _fetch_positions(
         columns=tuple(str(c) for c in v.columns),
     )
     ok = np.isfinite(values).all(axis=1)
-    return _Positions(time[ok], values[ok], info)
+    return _Positions(time[ok], values[ok], info, unit)
 
 
 # ---- month ----
@@ -375,10 +362,10 @@ def _assemble(
     idx = np.flatnonzero(have_all)
     xyz = interpolate_positions(
         pos.time,
-        pos.xyz_km,
+        pos.xyz,
         centres[idx],
         max_gap=_seconds(params.position_max_gap_s),
-        re_km=params.re_km,
+        re_km=params.re_km if pos.unit == "km" else 1.0,  # R_E positions: no division
     )
     has_pos = np.isfinite(xyz).all(axis=1)
     reasons = [] if has_pos.any() else _empty_reasons(units, have_all, has_pos, pos, sc.position)
@@ -536,11 +523,17 @@ def _run_month(
         return MonthResult(month, "error", 0, error)
 
 
+def archive_fetcher(sc: SpacecraftConfig, params: PipelineParams) -> Fetcher:
+    """The raw archive of ``sc`` (spec §11.6): stage 1+2 fetches nothing. Months a build of
+    ``[sc.start, sc.end)`` reads must be archived; the overlap beyond them counts as empty."""
+    return ArchiveFetcher(sc_dir(params.archive_root, sc.name), sc.start, sc.end)
+
+
 def run_spacecraft(
     name: str,
     year: int,
     *,
-    fetch: Fetcher = speasy_fetch,
+    fetch: Fetcher | None = None,
     params: PipelineParams | None = None,
     force: bool = False,
     months: Collection[int] | None = None,
@@ -553,6 +546,7 @@ def run_spacecraft(
     """
     params = params or load_params()
     sc = load_spacecraft(name)
+    fetch = fetch or archive_fetcher(sc, params)
     spans = month_spans(sc, year, months)
     jobs = [(sc, params, fetch, m, a, b, force) for m, a, b in spans]
     if params.processes <= 1 or len(jobs) <= 1:

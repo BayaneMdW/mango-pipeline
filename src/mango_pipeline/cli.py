@@ -8,15 +8,19 @@ import logging
 import os
 import sys
 from collections.abc import Callable
+from typing import TYPE_CHECKING
 
 import cyclopts
 
-from mango_pipeline.config import SPACECRAFT, load_omni, load_params, load_spacecraft, load_stage3
+from mango_pipeline.config import SPACECRAFT, load_omni, load_params, load_stage3
 from mango_pipeline.stages import classify as classify_stage
 from mango_pipeline.stages import labels as labels_stage
 from mango_pipeline.stages import omni as omni_stage
 from mango_pipeline.stages import spacecraft as spacecraft_stage
 from mango_pipeline.stages.spacecraft import MonthResult
+
+if TYPE_CHECKING:
+    from mango_pipeline.stages.raw import RawResult
 
 app = cyclopts.App(
     name="mango-pipeline",
@@ -60,7 +64,8 @@ def _runner_omni() -> Callable[..., list[MonthResult]]:
 
 @app.command
 def spacecraft(*, sc: str, year: int, month: list[int] | None = None, force: bool = False) -> int:
-    """Build the 5 s data of one spacecraft for every month of one year (or only some months).
+    """Build the 5 s data of one spacecraft for every month of one year (or only some months), from
+    the raw archive (``fetch-raw`` fills it; nothing is downloaded here).
 
     Parameters
     ----------
@@ -78,19 +83,13 @@ def spacecraft(*, sc: str, year: int, month: list[int] | None = None, force: boo
         return _error(f"--month must be in 1..12, got {month}")
     if sc not in SPACECRAFT:
         return _error(f"unknown spacecraft {sc!r}; expected one of {', '.join(SPACECRAFT)}")
-    cfg = load_spacecraft(sc)
-    uses_csa = any(p.id.startswith("csa/") for g in cfg.groups.values() for p in g.products)
-    if uses_csa and "HTTP_PROXY" in os.environ:  # even empty: speasy then disables CSA
-        return _error(
-            f"{sc} needs the CSA provider, which speasy disables whenever HTTP_PROXY is set "
-            "(even empty). Unset HTTP_PROXY and retry."
-        )
+    # Reads the raw archive only (spec §11.6): fetch-raw downloads.
     return _report(sc, _runner_spacecraft()(sc, year, force=force, months=month))
 
 
 @app.command
 def omni(*, year: int, force: bool = False) -> int:
-    """Build the 1-min OMNI L1 data for every month of one year.
+    """Build the 1-min OMNI L1 data for every month of one year, from the raw archive.
 
     Parameters
     ----------
@@ -514,6 +513,125 @@ def select_report(*, sc: list[str] | None = None, year: list[int] | None = None)
     except FileNotFoundError as exc:
         return _error(str(exc))
     print(f"wrote {path}")
+    return 0
+
+
+RAW_TARGETS = (*SPACECRAFT, "OMNI")
+
+
+def _raw_report(results: "list[RawResult]") -> int:
+    for r in results:
+        line = f"{r.product} {r.month} {r.status} {r.n_rows} rows"
+        print(line + (f": {r.error}" if r.error else ""), flush=True)
+    return 1 if any(r.status == "error" for r in results) else 0
+
+
+@app.command(name="fetch-raw")
+def fetch_raw(
+    *,
+    sc: list[str],
+    year: list[int] | None = None,
+    processes: int = 6,
+    direct: bool = False,
+) -> int:
+    """Download into the raw archive the months it does not hold (stage 1+2 spec §11.7).
+
+    One test request first: if it fails or hangs, nothing is downloaded. Then one real month of each
+    product never archived, a free-space check (twice the estimate), and the rest in parallel.
+    Archived months are never touched.
+
+    Parameters
+    ----------
+    sc
+        Spacecraft (THA, …, MMS1, C1, C3) or OMNI; repeat the option. DS1 comes from
+        ``import-local-ds1``.
+    year
+        Only these years (and the month on each side); repeat the option. Default every month.
+    processes
+        Parallel downloads, 1–12.
+    direct
+        Bypass the LPP proxy and its CDAWeb mirror (Bayane's choice when the proxy hangs).
+    """
+    _setup_logging()
+    from mango_pipeline.stages.raw import MAX_PROCESSES, FetchStopped, run_fetch_raw
+
+    if bad := [s for s in sc if s not in RAW_TARGETS]:
+        return _error(f"unknown {bad}; expected one of {', '.join(RAW_TARGETS)}")
+    if not 1 <= processes <= MAX_PROCESSES:
+        return _error(f"--processes must be in 1..{MAX_PROCESSES}, got {processes}")
+    if direct:
+        os.environ["SPEASY_PROXY_ENABLED"] = "false"
+        os.environ["SPEASY_CORE_HTTP_REWRITE_RULES"] = "{}"
+    elif os.environ.get("SPEASY_PROXY_ENABLED", "").lower() == "false":
+        return _error("SPEASY_PROXY_ENABLED=false is set: unset it, or pass --direct to go direct")
+    if "HTTP_PROXY" in os.environ and any(s in ("C1", "C3") for s in sc):
+        return _error("HTTP_PROXY is set (even empty): speasy then disables CSA. Unset it.")
+    params = load_params()
+    code = 0
+    for s in sc:
+        try:
+            results = run_fetch_raw(s, params, years=year, processes=processes)
+        except FetchStopped as exc:
+            return _error(str(exc))
+        code = max(code, _raw_report(results))
+    return code
+
+
+@app.command
+def refresh(*, sc: list[str], year: list[int] | None = None, processes: int = 6) -> int:
+    """Download archived months again and replace those whose values changed upstream (spec §11.8);
+    the JSON keeps the previous checksums. Local files (DS1) are skipped.
+
+    Parameters
+    ----------
+    sc
+        Spacecraft or OMNI; repeat the option.
+    year
+        Only these years; repeat the option. Default every archived month.
+    processes
+        Parallel downloads, 1–12.
+    """
+    _setup_logging()
+    from mango_pipeline.stages.raw import MAX_PROCESSES, run_refresh
+
+    if bad := [s for s in sc if s not in RAW_TARGETS]:
+        return _error(f"unknown {bad}; expected one of {', '.join(RAW_TARGETS)}")
+    if not 1 <= processes <= MAX_PROCESSES:
+        return _error(f"--processes must be in 1..{MAX_PROCESSES}, got {processes}")
+    params = load_params()
+    return max(_raw_report(run_refresh(s, params, years=year, processes=processes)) for s in sc)
+
+
+DS1_PICKLES = "/DATA/michotte/Old_Datasets/Datasets_These/DoubleStar/raw"
+
+
+@app.command(name="import-local-ds1")
+def import_local_ds1(*, source: str = DS1_PICKLES) -> int:
+    """Import Bayane's DS1 AMDA pickles into the raw archive, once (stage 1+2 spec §12). Months
+    already archived are kept; these months are never refreshed.
+
+    Parameters
+    ----------
+    source
+        Folder of ``ds1_{b_gsm,n,v_gsm,t,xyz_gsm}_2004_2007.pkl``.
+    """
+    _setup_logging()
+    from pathlib import Path
+
+    from mango_pipeline.stages.raw import DS1_LOCAL
+    from mango_pipeline.stages.raw import import_local_ds1 as run
+
+    folder = Path(source)
+    missing = [
+        p for p in DS1_LOCAL if not (folder / f"{p.removeprefix('amda/')}_2004_2007.pkl").exists()
+    ]
+    if missing:
+        return _error(f"{folder}: no pickle for {missing}")
+    results = run(folder, load_params())
+    n = {s: sum(r.status == s for r in results) for s in ("fetched", "empty", "skipped")}
+    print(
+        f"DS1: {n['fetched']} months with data, {n['empty']} empty, {n['skipped']} already archived"
+    )
     return 0
 
 

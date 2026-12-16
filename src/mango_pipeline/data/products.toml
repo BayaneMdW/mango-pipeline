@@ -351,50 +351,52 @@ unit = "MK"
 columns = ["temp_perp__C3_CP_CIS-HIA_ONBOARD_MOMENTS"]
 
 [spacecraft.DS1]
+# Local AMDA files (stage 1+2 spec §12, Bayane 2026-12-16), imported once by `import-local-ds1`:
+# GSM as delivered (no GSE->GSM), positions in R_E, T = [T_par, T_perp] in eV, explicit bounds.
 start = "2004-02-04"
 end = "2007-10-16"
-position = "ssc/doublestar1"
+position = "amda/ds1_xyz_gsm"
 
 [spacecraft.DS1.groups.B]
-frame = "GSE"
+frame = "GSM"
 cadence_s = 4
 fetch_days = 31
 [[spacecraft.DS1.groups.B.products]]
-id = "csa/D1_CP_FGM_SPIN/B_vec_xyz_gse__D1_CP_FGM_SPIN"
+id = "amda/ds1_b_gsm"
 unit = "nT"
-columns = ["Bx", "By", "Bz"]
+columns = ["ds1_b_gsm[0]", "ds1_b_gsm[1]", "ds1_b_gsm[2]"]
 
 [spacecraft.DS1.groups.Np]
 frame = "none"
 cadence_s = 4
 fetch_days = 31
 [[spacecraft.DS1.groups.Np.products]]
-id = "csa/D1_CP_HIA_ONBOARD_MOMENTS/density__D1_CP_HIA_ONBOARD_MOMENTS"
-unit = "particles cm^-3"
-columns = ["density__D1_CP_HIA_ONBOARD_MOMENTS"]
+id = "amda/ds1_n"
+unit = "cm^-3"
+columns = ["ds1_n"]
+min_excl = 0.0
+max_incl = 1000.0
 
 [spacecraft.DS1.groups.V]
-frame = "GSE"
+frame = "GSM"
 cadence_s = 4
 fetch_days = 31
 [[spacecraft.DS1.groups.V.products]]
-id = "csa/D1_CP_HIA_ONBOARD_MOMENTS/velocity_gse__D1_CP_HIA_ONBOARD_MOMENTS"
-unit = "km s^-1"
-columns = ["x", "y", "z"]
+id = "amda/ds1_v_gsm"
+unit = "km/s"
+columns = ["ds1_v_gsm[0]", "ds1_v_gsm[1]", "ds1_v_gsm[2]"]
+max_norm = 3000.0
 
 [spacecraft.DS1.groups.T]
 frame = "none"
 cadence_s = 4
 fetch_days = 31
-kelvin_from = "MK"
+kelvin_from = "eV"
 [[spacecraft.DS1.groups.T.products]]
-id = "csa/D1_CP_HIA_ONBOARD_MOMENTS/temp_par__D1_CP_HIA_ONBOARD_MOMENTS"
-unit = "MK"
-columns = ["temp_par__D1_CP_HIA_ONBOARD_MOMENTS"]
-[[spacecraft.DS1.groups.T.products]]
-id = "csa/D1_CP_HIA_ONBOARD_MOMENTS/temp_perp__D1_CP_HIA_ONBOARD_MOMENTS"
-unit = "MK"
-columns = ["temp_perp__D1_CP_HIA_ONBOARD_MOMENTS"]
+id = "amda/ds1_t"
+unit = "eV"
+columns = ["ds1_t[0]", "ds1_t[1]"]
+min_excl = 0.0
 
 [omni]
 start = "2000-01-01"

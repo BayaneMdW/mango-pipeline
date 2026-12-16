@@ -14,11 +14,21 @@ SPACECRAFT: tuple[str, ...] = ("THA", "THB", "THC", "THD", "THE", "C1", "C3", "M
 GROUP_NAMES: tuple[str, ...] = ("B", "Np", "V", "T")
 
 
+# Optional fields left out of provenance while unset, so adding one does not change the currency key
+# of the products that do not use it.
+_OMIT_NONE = {"omit_none": True}
+
+
 @dataclass(frozen=True)
 class ProductConfig:
     id: str
     unit: str | None  # verbatim from the archive; None where the archive has no unit
     columns: tuple[str, ...]  # expected names, selected in this order
+    # Explicit bounds applied in stage 1 cleaning (spec §12 e, DS1): a value <= min_excl or > max_incl
+    # drops the row, as does a row whose vector norm exceeds max_norm.
+    min_excl: float | None = dataclasses.field(default=None, metadata=_OMIT_NONE)
+    max_incl: float | None = dataclasses.field(default=None, metadata=_OMIT_NONE)
+    max_norm: float | None = dataclasses.field(default=None, metadata=_OMIT_NONE)
 
 
 @dataclass(frozen=True)
@@ -63,11 +73,12 @@ class PipelineParams:
     release_end: np.datetime64
     processes: int  # months processed in parallel; non-gating (not in provenance)
     output_root: Path  # non-gating (not in provenance)
+    archive_root: Path  # raw archive (spec §11); non-gating (not in provenance)
 
 
 # Settings that change where or how fast the pipeline runs, never what it produces: excluded from
 # provenance and from the rebuild decision.
-NON_GATING_PARAMS: tuple[str, ...] = ("output_root", "processes")
+NON_GATING_PARAMS: tuple[str, ...] = ("output_root", "processes", "archive_root")
 
 
 def _read(name: str) -> dict[str, Any]:
@@ -83,12 +94,23 @@ def load_params() -> PipelineParams:
     raw = _read("pipeline.toml")
     root = os.environ.get("MANGO_PIPELINE_OUTPUT") or raw.pop("output_root")
     raw.pop("output_root", None)
+    archive = os.environ.get("MANGO_ARCHIVE_ROOT") or raw.pop("archive_root")
+    raw.pop("archive_root", None)
     raw["release_end"] = _ns(raw["release_end"])
-    return PipelineParams(output_root=Path(root).expanduser(), **raw)
+    return PipelineParams(
+        output_root=Path(root).expanduser(), archive_root=Path(archive).expanduser(), **raw
+    )
 
 
 def _product(raw: dict[str, Any]) -> ProductConfig:
-    return ProductConfig(id=raw["id"], unit=raw.get("unit"), columns=tuple(raw["columns"]))
+    return ProductConfig(
+        id=raw["id"],
+        unit=raw.get("unit"),
+        columns=tuple(raw["columns"]),
+        min_excl=raw.get("min_excl"),
+        max_incl=raw.get("max_incl"),
+        max_norm=raw.get("max_norm"),
+    )
 
 
 def load_spacecraft(name: str) -> SpacecraftConfig:
@@ -134,7 +156,11 @@ def _jsonable(value: Any) -> Any:
     if isinstance(value, Path):
         return str(value)
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
-        return {f.name: _jsonable(getattr(value, f.name)) for f in dataclasses.fields(value)}
+        return {
+            f.name: _jsonable(getattr(value, f.name))
+            for f in dataclasses.fields(value)
+            if not (f.metadata.get("omit_none") and getattr(value, f.name) is None)
+        }
     if isinstance(value, dict):
         return {k: _jsonable(v) for k, v in cast(dict[str, Any], value).items()}
     if isinstance(value, (tuple, list)):

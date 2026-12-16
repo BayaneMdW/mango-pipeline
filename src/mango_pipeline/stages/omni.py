@@ -28,8 +28,9 @@ from typing import Any
 import numpy as np
 import polars as pl
 
+from mango_pipeline.archive import ArchiveFetcher, sc_dir
 from mango_pipeline.config import GroupConfig, OmniConfig, PipelineParams, load_omni, load_params
-from mango_pipeline.fetch import Fetcher, ProductInfo, load_group, speasy_fetch
+from mango_pipeline.fetch import Fetcher, ProductInfo, checksum_header, load_group
 from mango_pipeline.provenance import (
     clear_failure,
     is_current,
@@ -39,7 +40,7 @@ from mango_pipeline.provenance import (
 )
 from mango_pipeline.science.frames import gse_to_gsm
 from mango_pipeline.science.omni import cone_clock, fill_nearest
-from mango_pipeline.stages.spacecraft import MonthResult, checksum_header
+from mango_pipeline.stages.spacecraft import MonthResult
 
 log = logging.getLogger(__name__)
 
@@ -317,17 +318,19 @@ def _run_month(
 def run_omni(
     year: int,
     *,
-    fetch: Fetcher = speasy_fetch,
+    fetch: Fetcher | None = None,
     params: PipelineParams | None = None,
     force: bool = False,
 ) -> list[MonthResult]:
-    """Build every month of ``year`` of OMNI L1; results in month order.
+    """Build every month of ``year`` of OMNI L1; results in month order. ``fetch`` defaults to the raw
+    archive (spec §11.6: the build fetches nothing).
 
     ``params.processes`` > 1 runs months in parallel worker processes (spawned, so ``fetch`` must
     be picklable). A failing month is recorded as "error" and the others still run.
     """
     params = params or load_params()
     omni = load_omni()
+    fetch = fetch or ArchiveFetcher(sc_dir(params.archive_root, "OMNI"), omni.start, omni.end)
     months = month_spans(omni, year)
     jobs = [(omni, params, fetch, m, a, b, force) for m, a, b in months]
     if params.processes <= 1 or len(jobs) <= 1:

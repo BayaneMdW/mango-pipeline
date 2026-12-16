@@ -6,6 +6,7 @@ converts temperatures to kelvin. It works with any ``Fetcher``, so tests use rec
 """
 
 import hashlib
+import json
 import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -118,7 +119,17 @@ def _check_unit(v: SpeasyVariable, product: ProductConfig) -> None:
         raise ValueError(f"{product.id}: unit {got!r} returned, {product.unit!r} configured")
 
 
-def _feed(hasher: "hashlib._Hash", time: np.ndarray, values: np.ndarray) -> None:
+def checksum_header(product: str, t0: np.datetime64, t1: np.datetime64, ncomp: int) -> bytes:
+    """Bytes fed once to a product's month hasher before any data.
+
+    JSON array ``[product id, t0, t1, "<f8", ncomp]`` with times as ISO strings at ns precision,
+    e.g. ``["cda/X/y", "2015-03-01T00:00:00.000000000", "2015-04-01T00:00:00.000000000", "<f8", 3]``.
+    """
+    iso = [np.datetime_as_string(np.datetime64(t, "ns"), unit="ns") for t in (t0, t1)]
+    return json.dumps([product, *iso, "<f8", ncomp]).encode("utf-8")
+
+
+def feed_rows(hasher: "hashlib._Hash", time: np.ndarray, values: np.ndarray) -> None:
     """Feed rows (int64 ns time, float64 values) in time order, row by row.
 
     Row-wise bytes make the digest independent of how a month is split into sub-chunks.
@@ -128,6 +139,26 @@ def _feed(hasher: "hashlib._Hash", time: np.ndarray, values: np.ndarray) -> None
     rows["t"] = time[order].astype(_NS).astype("int64")
     rows["v"] = values[order]
     hasher.update(rows.tobytes())
+
+
+def _apply_bounds(sel: np.ndarray, product: ProductConfig) -> np.ndarray:
+    """Rows outside the product's explicit bounds (``min_excl``, ``max_incl``, ``max_norm``) become
+    NaN, so ``sanitized`` drops them with the fills (counted in ``n_sanitized_out``). A copy when
+    any bound is set; ``sel`` itself otherwise."""
+    lo, hi, norm = product.min_excl, product.max_incl, product.max_norm
+    if lo is None and hi is None and norm is None:
+        return sel
+    out = np.array(sel, dtype=float, copy=True)
+    with np.errstate(invalid="ignore", over="ignore"):
+        bad = np.zeros(len(out), dtype=bool)
+        if lo is not None:
+            bad |= (out <= lo).any(axis=1)
+        if hi is not None:
+            bad |= (out > hi).any(axis=1)
+        if norm is not None:
+            bad |= np.sqrt((out**2).sum(axis=1)) > norm
+    out[bad] = np.nan
+    return out
 
 
 def _dedupe(time: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -158,7 +189,7 @@ def _load_product(
     in_trim = (time >= a) & (time < b)
 
     # Raw bytes inside the trim window, after column selection and before any cleaning.
-    _feed(hasher, time[in_trim], sel[in_trim])
+    feed_rows(hasher, time[in_trim], sel[in_trim])
     info = ProductInfo(columns=returned)
     if in_trim.any():
         t_in = time[in_trim]
@@ -169,6 +200,7 @@ def _load_product(
     # Clean only the selected columns: a fill in an unselected one (MMS Bt) must not drop the row.
     if sel.dtype.kind != "f":
         sel = sel.astype(float)
+    sel = _apply_bounds(sel, product)
     selected = SpeasyVariable(
         axes=[VariableTimeAxis(values=time)],
         values=DataContainer(sel, meta=v.meta, name=v.name),

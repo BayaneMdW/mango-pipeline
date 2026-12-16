@@ -16,3 +16,6 @@ release_end = "2026-07-01T00:00"
 processes = 1
 # Overridden by the environment variable MANGO_PIPELINE_OUTPUT.
 output_root = "~/mango-pipeline-output"
+# Raw archive (stage 1+2 spec §11, Bayane 2026-12-16): one folder per mission. Overridden by the
+# environment variable MANGO_ARCHIVE_ROOT.
+archive_root = "/DATA/michotte/Datasets/Missions"

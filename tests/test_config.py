@@ -33,7 +33,8 @@ def test_spacecraft_config_complete(sc: str):
     cfg = load_spacecraft(sc)
     assert cfg.start < cfg.end
     assert set(cfg.groups) == {"B", "Np", "V", "T"}
-    assert cfg.position.startswith("ssc/")
+    # DS1 uses the local AMDA positions (spec §12), the others SSCWeb
+    assert cfg.position.startswith("amda/" if sc == "DS1" else "ssc/")
     for name, group in cfg.groups.items():
         assert group.name == name
         assert group.products
@@ -78,3 +79,23 @@ def test_processes_default_and_not_in_provenance():
     params = load_params()
     assert params.processes == 1
     assert "processes" not in as_dict(params)  # non-gating, like output_root
+
+
+def test_ds1_local_amda_products():
+    """Spec §12: GSM products used as they are, T in eV as [T_par, T_perp], explicit bounds."""
+    cfg = load_spacecraft("DS1")
+    assert all(p.id.startswith("amda/") for g in cfg.groups.values() for p in g.products)
+    assert cfg.groups["B"].frame == cfg.groups["V"].frame == "GSM"
+    assert cfg.groups["T"].kelvin_from == "eV" and len(cfg.groups["T"].products[0].columns) == 2
+    n, v, t = (cfg.groups[g].products[0] for g in ("Np", "V", "T"))
+    assert (n.min_excl, n.max_incl, v.max_norm, t.min_excl) == (0.0, 1000.0, 3000.0, 0.0)
+
+
+def test_unset_bounds_not_in_provenance():
+    """Adding the optional bounds must not change the currency key of products without them."""
+    from mango_pipeline.config import as_dict
+
+    p = load_spacecraft("THA").groups["B"].products[0]
+    assert set(as_dict(p)) == {"id", "unit", "columns"}
+    n = load_spacecraft("DS1").groups["Np"].products[0]
+    assert as_dict(n)["min_excl"] == 0.0 and "max_norm" not in as_dict(n)
