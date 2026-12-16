@@ -332,7 +332,7 @@ after 7 days.
 Source (read on kaa 2026-12-16, read-only): `/DATA/michotte/Old_Datasets/Datasets_These/DoubleStar/raw/`,
 pandas pickles of July 2021 written by `These/Datasets/Doublestar/download_doublestar.ipynb` with
 `spwc.get_data("amda/<product>")` (speasy's predecessor), products `ds1_n ds1_v_gsm ds1_t ds1_b_gsm
-ds1_xyz_gsm`. Bayane to confirm these are the files she means.
+ds1_xyz_gsm`.
 
 | file | rows | cadence | span | content |
 |---|---|---|---|---|
@@ -344,24 +344,21 @@ ds1_xyz_gsm`. Bayane to confirm these are the files she means.
 
 The moment files share one time index: not sorted, 5,271 duplicate times; B has 37.
 
-**Default (to confirm):**
-- (a) Archived as `Missions/DoubleStar/ds1/amda__<product>__<YYYY>_<MM>.parquet` + JSON, split by month
-  from the pickles; the JSON records the pickle path, its date and SHA-256, and `source = "local
-  amda pickle"`. Times sorted; exact duplicates dropped and counted.
-- (b) DS1's stage 1 products switch to these GSM products: no GSE→GSM step for DS1.
-- (c) Positions converted R_E → km with AMDA's R_E if documented, else 6371.2 km (to check against
-  SSCWeb on a few days before the switch); the conversion to our R_E = 6378.16 follows as for the others.
-  **Temperature:** components assumed [T∥, T⊥] (as CSA's `temp_par`, `temp_perp`), Tp = (T∥ + 2T⊥)/3,
-  eV → K; **to be confirmed** by comparing with v1's 5 s DS1 `Tp` (`…/DoubleStar/Datasets_DoubleStar/`)
-  before use.
-- (d) Fill −8.62069e32 for T (≈, compared at relative 1e-6); explicit bounds as for CSA (§2 rule:
-  never trust per-file ranges): Np (0, 1e3] cm⁻³, |V| ≤ 3,000 km/s, T > 0.
-- (e) A one-off command `import-local-ds1` (not `fetch-raw`).
-- (f) Not refreshable: the source is frozen; `refresh` skips it.
-- **Consequence:** the DS classifier (stage 3, model `20261207-812dd276`) and our 20 DS1 crossing months
-  were built from CSA data (served by the SciQLop cache). After the switch, check agreement of the
-  AMDA-based 5 s data with the CSA-based months that still exist in classes/crossings, then decide
-  whether to retrain the DS model.
+**Decided (Bayane, 2026-12-16)**; these are the files she meant.
+- (a) Archived as `Missions/DoubleStar/ds1/amda__<param>__<YYYY>_<MM>.parquet` + JSON, split by month
+  from the pickles; the JSON records the pickle path and its SHA-256, `source = "local amda pickle"`.
+  **The archive keeps the raw values** as in the pickles.
+- (b) DS1's stage 1 products are these GSM products, used as they are: no GSE→GSM step for DS1.
+- (c) **Positions stay in R_E as delivered** (unit `"R_E"` in the JSON); no km conversion, no SSCWeb
+  check. Stage 1 reads the unit and skips the division by R_E when the position is already in R_E
+  (`interpolate_positions` takes km today). Note: AMDA's R_E constant is not documented; a different
+  value (e.g. 6371.2 km) would shift positions by ≤ 0.1% (≤ 0.015 R_E at DS1's apogee).
+- (d) **Temperature: components are [T∥, T⊥]** (Bayane), Tp = (T∥ + 2T⊥)/3, eV → K. No check against v1.
+- (e) Stage 1 cleaning for DS1: the AMDA fill (−8.62069e32) → NaN; bounds Np (0, 1e3] cm⁻³,
+  |V| ≤ 3,000 km/s, T > 0; sorted by time; at a duplicate time the first value is kept (counted).
+- (f) One-off command `import-local-ds1`, not `fetch-raw`; never refreshed.
+- **Afterwards:** compare the AMDA-built DS1 months with the CSA-built ones (stage 3 classes, stage 6
+  crossing inputs); Bayane then decides whether to retrain the DS model (`20261207-812dd276`).
 
 Note: §2 cites the Nov 2024 THEMIS rebuild at `kaa:/DATA/michotte/Datasets/Missions/THEMIS/`; that
 folder no longer exists (`Missions` was empty on 2026-12-16).
