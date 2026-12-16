@@ -293,15 +293,16 @@ Why: CDAWeb blocks or goes down (incident of 2026-12-13); each stage 1+2 setting
 everything; the speasy cache on kaa is full (18 of 20 GB) and evicts; THEMIS CDA-API fragments expire
 after 7 days.
 
-**Default** (proposed by the implementation tab and the design panel, to confirm):
+**Defaults 1, 3–9 confirmed by Bayane (2026-12-16); 2 and 10 changed by her (below).**
 
 1. **What is stored:** speasy's output exactly as returned by `get_data`, before any cleaning: time,
    values in their delivered dtype, and the variable's meta. Not the original CDFs (THEMIS GSM is a
    CDAWeb virtual variable, and speasy has no frame transforms). Positions (`ssc/…`) and OMNI too.
-2. **Layout:** `Missions/<mission>/<sc>/<provider>__<dataset>__<variable>/<year>/<YYYY-MM>.parquet`
-   + `<YYYY-MM>.json`, missions `THEMIS`, `MMS`, `Cluster`, `DoubleStar`, `OMNI` (OMNI: `<sc>` = `omni`).
-   The provider stays in the name (C1 FGM exists on both CDA and CSA). Example:
-   `Missions/THEMIS/tha/cda__THA_L2_FGM__tha_fgs_gsm/2010/2010-03.parquet`.
+2. **Layout (Bayane): one flat folder per spacecraft**, product and month in the file name, no year
+   folder: `Missions/<mission>/<sc>/<provider>__<dataset>__<variable>__<YYYY>_<MM>.parquet`, and the
+   JSON with the same stem (`…__<YYYY>_<MM>.json`). Missions `THEMIS`, `MMS`, `Cluster`, `DoubleStar`,
+   `OMNI` (OMNI: `<sc>` = `omni`). The provider stays in the name (C1 FGM exists on both CDA and CSA).
+   Example: `Missions/THEMIS/tha/cda__THA_L2_FGM__tha_fgs_gsm__2010_03.parquet`.
 3. **Format:** Parquet (zstd), `time` as int64 ns UTC plus one column per component named as in
    `.columns`; readable without speasy and independent of its version. Not speasy's own cache format
    (pickled variables tied to the speasy version).
@@ -323,7 +324,44 @@ after 7 days.
    products compare CDF versions, others re-fetch and compare checksums. A changed month is replaced
    atomically; its JSON keeps the previous checksum and date.
 9. **Safety (as rule (a)):** a failed fetch never deletes or alters an archived month; writes are atomic.
-10. **Missing sources:** Cluster waits for CSA; DS1 is not downloaded (Bayane, 2026-12-14).
+10. **Missing sources:** Cluster waits for CSA. **DS1 (Bayane, 2026-12-16): "use my local DS1 data"**,
+    see §12.
+
+## 12. Amendment: DS1 from local AMDA files (2026-12-16)
+
+Source (read on kaa 2026-12-16, read-only): `/DATA/michotte/Old_Datasets/Datasets_These/DoubleStar/raw/`,
+pandas pickles of July 2021 written by `These/Datasets/Doublestar/download_doublestar.ipynb` with
+`spwc.get_data("amda/<product>")` (speasy's predecessor), products `ds1_n ds1_v_gsm ds1_t ds1_b_gsm
+ds1_xyz_gsm`. Bayane to confirm these are the files she means.
+
+| file | rows | cadence | span | content |
+|---|---|---|---|---|
+| `ds1_b_gsm` | 23.5 M | 3.8 s | 2004-02-04 → 2007-08-21 | 3 comp GSM (nT); 114 k NaN; up to ~37,000 nT near perigee |
+| `ds1_n` | 20.6 M | 4.1 s | 2004-02-04 → 2007-08-28 | cm⁻³; 781 k NaN; negative values and spikes to 8e5 |
+| `ds1_v_gsm` | 20.6 M | 4.1 s | as n | 3 comp GSM (km/s); garbage values to ±1e29 |
+| `ds1_t` | 20.6 M | 4.1 s | as n | 2 comp; fill −8.62069e32 (1.06 M rows, both comp) = CSA's −1e31 MK × 86.17 eV/MK, so **eV**; medians 1,033 and 1,297 |
+| `ds1_xyz_gsm` | 1.87 M | 60 s | 2004-02-04 → 2007-08-28 | **R_E** (|X| ≤ 13.4), R_E value of AMDA unknown |
+
+The moment files share one time index: not sorted, 5,271 duplicate times; B has 37.
+
+**Default (to confirm):**
+- (a) Archived as `Missions/DoubleStar/ds1/amda__<product>__<YYYY>_<MM>.parquet` + JSON, split by month
+  from the pickles; the JSON records the pickle path, its date and SHA-256, and `source = "local
+  amda pickle"`. Times sorted; exact duplicates dropped and counted.
+- (b) DS1's stage 1 products switch to these GSM products: no GSE→GSM step for DS1.
+- (c) Positions converted R_E → km with AMDA's R_E if documented, else 6371.2 km (to check against
+  SSCWeb on a few days before the switch); the conversion to our R_E = 6378.16 follows as for the others.
+  **Temperature:** components assumed [T∥, T⊥] (as CSA's `temp_par`, `temp_perp`), Tp = (T∥ + 2T⊥)/3,
+  eV → K; **to be confirmed** by comparing with v1's 5 s DS1 `Tp` (`…/DoubleStar/Datasets_DoubleStar/`)
+  before use.
+- (d) Fill −8.62069e32 for T (≈, compared at relative 1e-6); explicit bounds as for CSA (§2 rule:
+  never trust per-file ranges): Np (0, 1e3] cm⁻³, |V| ≤ 3,000 km/s, T > 0.
+- (e) A one-off command `import-local-ds1` (not `fetch-raw`).
+- (f) Not refreshable: the source is frozen; `refresh` skips it.
+- **Consequence:** the DS classifier (stage 3, model `20261207-812dd276`) and our 20 DS1 crossing months
+  were built from CSA data (served by the SciQLop cache). After the switch, check agreement of the
+  AMDA-based 5 s data with the CSA-based months that still exist in classes/crossings, then decide
+  whether to retrain the DS model.
 
 Note: §2 cites the Nov 2024 THEMIS rebuild at `kaa:/DATA/michotte/Datasets/Missions/THEMIS/`; that
 folder no longer exists (`Missions` was empty on 2026-12-16).
