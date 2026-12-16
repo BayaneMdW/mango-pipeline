@@ -84,7 +84,8 @@ Per product, before any averaging:
 
 ## 6. Output and provenance (Decided)
 
-- No raw store: speasy and its cache are the raw layer. Fetch per month (≤ 1 month), process, write
+- ~~No raw store: speasy and its cache are the raw layer.~~ **Amended 2026-12-16: raw archive, §11.**
+  Fetch per month (≤ 1 month), process, write
   Parquet partitioned by (spacecraft, year): `<root>/spacecraft/sc=THA/year=2015/2015-03.parquet`.
 - Columns: `time` (bin centre, UTC), `Bx By Bz Np Vx Vy Vz Tp X Y Z R theta phi`, `n_B`, `n_mom`.
 - One provenance JSON per chunk: a `DATA_VERSION` bumped on behaviour changes, package and library
@@ -281,3 +282,45 @@ Built with the CLI on kaa (`~/MANGO_pipeline`), compared with the v1 datasets (r
   filter and 5 s means) in `~/MANGO_pipeline/analysis/` on kaa: continuous, the filter removes
   isolated spikes (e.g. one 1,000 cm⁻³ density sample) and keeps the boundary jumps.
 - Found and fixed during the run: the exact moment join (D7, join tolerance).
+
+## 11. Amendment: raw archive (2026-12-16)
+
+**Decided (Bayane, 2026-12-16):** the raw spacecraft measurements are saved as files, one folder per
+mission, under `kaa:/DATA/michotte/Datasets/Missions` (created 2026-12-16, empty; same filesystem as
+`/home`, 65 T, 95% used, 3.9 T free). Replaces "speasy and its cache are the raw layer" (§6).
+
+Why: CDAWeb blocks or goes down (incident of 2026-12-13); each stage 1+2 setting change re-fetches
+everything; the speasy cache on kaa is full (18 of 20 GB) and evicts; THEMIS CDA-API fragments expire
+after 7 days.
+
+**Default** (proposed by the implementation tab and the design panel, to confirm):
+
+1. **What is stored:** speasy's output exactly as returned by `get_data`, before any cleaning: time,
+   values in their delivered dtype, and the variable's meta. Not the original CDFs (THEMIS GSM is a
+   CDAWeb virtual variable, and speasy has no frame transforms). Positions (`ssc/…`) and OMNI too.
+2. **Layout:** `Missions/<mission>/<sc>/<provider>__<dataset>__<variable>/<year>/<YYYY-MM>.parquet`
+   + `<YYYY-MM>.json`, missions `THEMIS`, `MMS`, `Cluster`, `DoubleStar`, `OMNI` (OMNI: `<sc>` = `omni`).
+   The provider stays in the name (C1 FGM exists on both CDA and CSA). Example:
+   `Missions/THEMIS/tha/cda__THA_L2_FGM__tha_fgs_gsm/2010/2010-03.parquet`.
+3. **Format:** Parquet (zstd), `time` as int64 ns UTC plus one column per component named as in
+   `.columns`; readable without speasy and independent of its version. Not speasy's own cache format
+   (pickled variables tied to the speasy version).
+4. **Sidecar JSON:** the full speasy meta, unit, columns, product id, speasy version, fetch time (UTC),
+   CSA `date_last_update`, CDA FILE CDF versions when available, row count, and **our checksum of the
+   values** (the same function as the stage 1+2 currency key). A month with no data gets a JSON with
+   `n_rows = 0`, so "fetched, empty" differs from "not fetched".
+5. **Months:** exact calendar months [start, next month); stage 1+2 reads the edges of the neighbouring
+   months for its 600 s overlap.
+6. **Reading:** stage 1+2 reads the archive and fetches nothing. The checksum stays the currency key.
+7. **Download:** a separate command `fetch-raw`, at most 12 processes, through the LPP proxy, one test
+   request first; it fetches only months absent from the archive. It refuses to start if the free space
+   is below twice its size estimate. One real month is measured first (estimate 60–100 GB in all, mostly
+   MMS FGM srvy).
+8. **Upstream changes:** checked only by an explicit `refresh` command (once per release): CDA FILE
+   products compare CDF versions, others re-fetch and compare checksums. A changed month is replaced
+   atomically; its JSON keeps the previous checksum and date.
+9. **Safety (as rule (a)):** a failed fetch never deletes or alters an archived month; writes are atomic.
+10. **Missing sources:** Cluster waits for CSA; DS1 is not downloaded (Bayane, 2026-12-14).
+
+Note: §2 cites the Nov 2024 THEMIS rebuild at `kaa:/DATA/michotte/Datasets/Missions/THEMIS/`; that
+folder no longer exists (`Missions` was empty on 2026-12-16).
