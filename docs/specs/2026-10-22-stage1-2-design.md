@@ -312,8 +312,11 @@ after 7 days.
 5. **Months:** exact calendar months [start, next month); stage 1+2 reads the edges of the neighbouring
    months for its 600 s overlap.
 6. **Reading:** stage 1+2 reads the archive and fetches nothing. The checksum stays the currency key.
-7. **Download:** a separate command `fetch-raw`, at most 12 processes, through the LPP proxy, one test
-   request first; it fetches only months absent from the archive. It refuses to start if the free space
+7. **Download:** a separate command `fetch-raw`, at most 12 processes, through the LPP proxy; it
+   fetches only months absent from the archive. It starts with **one test request through the proxy**
+   and reports whether it answers (on 2026-12-13 the proxy and its CDAWeb mirror hung on data requests
+   from kaa). If it hangs, the run stops and Bayane chooses: wait for the proxy, or go direct with few
+   processes. It refuses to start if the free space
    is below twice its size estimate. One real month is measured first (estimate 60–100 GB in all, mostly
    MMS FGM srvy).
 8. **Upstream changes:** checked only by an explicit `refresh` command (once per release): CDA FILE
