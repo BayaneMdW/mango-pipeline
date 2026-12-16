@@ -324,6 +324,22 @@ after 7 days.
    products compare CDF versions, others re-fetch and compare checksums. A changed month is replaced
    atomically; its JSON keeps the previous checksum and date.
 9. **Safety (as rule (a)):** a failed fetch never deletes or alters an archived month; writes are atomic.
+**Implementation (`136bc92`, 2026-12-16, 384 tests) and its deviations from the defaults above:**
+- Stage 1+2 and OMNI read the archive by default; a missing month inside the needed span raises
+  `NotArchived`, so the month fails and an existing build is kept (rule (a)). Overlap beyond the mission
+  span counts as empty.
+- `fetch-raw`: test request (first hour, 120 s timeout), one measured month per product, free space ≥ 2×
+  estimate, ≤ 12 processes, `--direct` flag; refuses `SPEASY_PROXY_ENABLED=false` without `--direct`,
+  and AMDA products. The `HTTP_PROXY` check for C1/C3 moved here from the spacecraft command.
+- Deviation (8): **`refresh` re-fetches and compares checksums for every product**, CDA FILE included;
+  CDF versions are neither compared nor recorded (speasy's cache API lists the whole cache, not a month).
+- `archive_root` = `/DATA/michotte/Datasets/Missions` in `pipeline.toml`, env `MANGO_ARCHIVE_ROOT`;
+  not part of the currency key.
+- `fetch-raw --year` also archives one month on each side, and the archived span is widened by the
+  overlap (600 s spacecraft, 3,600 s OMNI): e.g. OMNI 1999-12 is archived.
+- Optional product bounds (`min_excl`, `max_incl`, `max_norm`), left out of the provenance when unset,
+  so no other currency key changes.
+
 10. **Missing sources:** Cluster waits for CSA. **DS1 (Bayane, 2026-12-16): "use my local DS1 data"**,
     see §12.
 
@@ -359,6 +375,25 @@ The moment files share one time index: not sorted, 5,271 duplicate times; B has 
 - (f) One-off command `import-local-ds1`, not `fetch-raw`; never refreshed.
 - **Afterwards:** compare the AMDA-built DS1 months with the CSA-built ones (stage 3 classes, stage 6
   crossing inputs); Bayane then decides whether to retrain the DS model (`20261207-812dd276`).
+
+**Run (kaa, local only, 2026-12-16):** `import-local-ds1` wrote 5 products × 45 months (215 with data,
+10 empty), 1.0 GB, 67 s. DS1 stage 1+2 from the archive: 43 months built; 2007-09 and 2007-10 empty
+(the AMDA data end 2007-08-28; CSA HIA ran to 2007-10-15).
+
+**AMDA vs CSA** (1-min means of our 5 s rows vs the DS model's training table, 113,037 of 113,653
+labelled minutes matched; median, p5 / p95):
+
+| quantity | median | p5 / p95 |
+|---|---|---|
+| Np, relative | 0.000 | −0.025 / +0.026 |
+| Tp, relative | 0.000 | −0.025 / +0.026 |
+| \|V\|, relative | 0.000 | −0.063 / +0.070 |
+| \|B\|, relative | +0.008 | −0.11 / +0.24 |
+| angle between B | 2.3° | 0.4° / 14.8° |
+| angle between V | 2.1° | 0.1° / 11.9° |
+
+No systematic frame offset (median rotation about X: V −0.04°, B −0.7°): AMDA's GSM agrees with our
+GSE→GSM. Scatter symmetric. B differs most (cause not checked). Retrain: open.
 
 Note: §2 cites the Nov 2024 THEMIS rebuild at `kaa:/DATA/michotte/Datasets/Missions/THEMIS/`; that
 folder no longer exists (`Missions` was empty on 2026-12-16).
